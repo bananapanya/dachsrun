@@ -46,8 +46,15 @@ enum Demo {
         model.scan = { catalog() }
         model.find = { $1(find($0)) }
         model.outside = outside()
+        model.define = define
         model.use(catalog())
         return model
+    }
+    /// A small dictionary of its own.
+    static func define(_ asked: Words.Asked, _ done: @escaping ([Words.Sense]) -> Void) {
+        let all = [Words.Sense(word:"산책 (散策)",sound:"",text:t("a walk; a stroll","noun a walk taken for pleasure or fresh air")),Words.Sense(word:"산ː책 (散策)",sound:"",text:t("명사 바람을 쐬거나 쉬려고 천천히 걷는 일","noun walking slowly to rest")),
+                   Words.Sense(word:"dachs·hund",sound:"dákshùnd",text:t("명사 다리가 짧고 허리가 긴 개의 한 품종. 닥스훈트","noun a dog of a breed with short legs and a long body"))]
+        done(all.filter { Search.normalize($0.name).filter { $0 < 0x2B0 || $0 > 0x2FF }.starts(with:Search.normalize(asked.word)) || $0.name.replacingOccurrences(of:"·",with:"") == asked.word })
     }
     /// The height that the search takes when nothing holds it back.
     static func tall(_ model: RunModel) -> CGFloat {
@@ -253,6 +260,17 @@ enum Demo {
         model.prefs.hots = [Hot(id:"snap:left",title:"왼쪽 절반으로",key:Shortcut(code:kVK_LeftArrow,flags:controlKey | optionKey)),Hot(id:"app:gone",title:"지운 앱")]
         search("계좌","Snippet"); search("이모지 하트","Emoji"); search("볼륨 30","Volume")
         search("지도 강남역","Place"); search("업무","Names")
+        search("뜻 산책","Word"); search("dachshund 뜻","WordSound"); search("#FF8800","Color"); search("타이머 25분 회의 준비","Timer")
+        let bells = Alarms(store())
+        for alarm in [Alarm(name:"회의 준비",span:1500,due:Date()-1),Alarm(span:600,due:Date()-1)] { bells.add(alarm) }
+        model.alarms = { [Alarm(id:"a",name:"빨래",span:3600,due:Date()+1500)] }
+        search("타이머 ","Timers")
+        model.alarms = { [] }
+        let bell = BellPanel(bells); bell.fit(); bell.setFrameOrigin(CGPoint(x:-30000,y:-30000)); bell.orderBack(nil); save("Bell",bell); bell.orderOut(nil)
+        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName:"dog",accessibilityDescription:nil); DachsRun.count("24:58",on:item)
+        if let window = item.button?.window { save("Countdown",window) }
+        NSStatusBar.system.removeStatusItem(item)
         model.readTabs = { _ in }; model.readOpen = { [] }; model.show()
         model.pane = .own; save("SettingsOwn",settings); model.pane = .general
         model.prefs.spots = []; model.prefs.nicks = []

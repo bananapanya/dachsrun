@@ -2,17 +2,17 @@
 
 한글로 대충 쳐도 앱, 파일, 설정을 찾아 여는 macOS 메뉴 막대 앱입니다. macOS 14 이상에서 씁니다.
 
-A launcher for the macOS menu bar that finds apps, files and settings from a few letters, with window placement, a clipboard history, snippets and scripts. The app is in Korean and English and follows the language of macOS.
+A launcher for the macOS menu bar that finds apps, files and settings from a few letters, with window placement, a dictionary, timers, a clipboard history, snippets and scripts. The app is in Korean and English and follows the language of macOS.
 
 ## 설치
 
-1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.2.0/DachsRun-0.2.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
+1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.3.0/DachsRun-0.3.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
 2. DachsRun을 열면 처음 안내가 나옵니다. 그다음부터는 **⌥Space**로 엽니다.
 3. 창 옮기기, 바로 붙여넣기, 브라우저 탭 찾기를 쓰려면 처음 안내에서 권한을 허용하세요. 없어도 앱, 파일, 설정 검색과 계산은 됩니다.
 
 Mac을 켤 때마다 쓰려면 설정에서 **로그인 시 자동 실행**을 켜세요.
 
-To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.2.0/DachsRun-0.2.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
+To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.3.0/DachsRun-0.3.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
 
 ## 검색
 
@@ -28,10 +28,13 @@ To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/rel
 | `내용 계약금` | 파일 안에 그 글이 있는 것 |
 | `산책 코스` | 열려 있는 브라우저 탭과 앱의 창. 제목으로 찾아 그리로 갑니다 |
 | `지도 강남역`, `지라` | [내가 만든 별명과 바로가기](#별명과-바로가기) |
-| `3만 5천 * 12`, `30000+10%` | 계산 결과. ↩로 복사합니다 |
+| `3만 5천 * 12`, `30000+10%`, `3만원 20% 할인`, `5만의 15%` | 계산 결과. ↩로 복사합니다 |
 | `32평`, `10km 마일`, `72 f c`, `5 ft in cm` | 단위 변환. 길이, 무게, 넓이, 부피, 온도, 용량, 속도, 시간을 바꿉니다. ↩로 복사합니다 |
 | `100일 뒤`, `3월 1일까지`, `12월 25일 ~ 1월 3일` | [날짜 계산](#날짜-계산). ↩로 복사합니다 |
 | `뉴욕 시간`, `뉴욕 오후 3시` | [세계 시각](#세계-시각). ↩로 복사합니다 |
+| `뜻 산책`, `serendipity 뜻`, `사과 영어로` | [사전](#사전)에서 찾은 뜻. ↩로 사전 앱에서 봅니다 |
+| `타이머 10분`, `알람 오후 3시 회의` | [타이머와 알람](#타이머와-알람) 맞추기 |
+| `#FF8800`, `rgb(255, 136, 0)`, `hsl(32, 100%, 50%)` | [색상 값](#색상-값)을 HEX, RGB, HSL로. ↩로 복사합니다 |
 | `왼쪽 절반`, `왼쪽 1/3`, `최대화`, `다음 모니터` | 쓰던 창 옮기기. 아래 [창 배치](#창-배치)를 보세요 |
 | `계좌`, `이모지 하트`, `:불` | [스니펫과 이모지](#스니펫과-이모지) 붙여넣기 |
 | `음소거`, `볼륨 30`, `와이파이 끄기` | [시스템 조작](#시스템-명령) |
@@ -60,7 +63,7 @@ To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/rel
 
 열려 있는 앱에는 점과 ‘열려 있음’이 붙습니다. 응용 프로그램 폴더 밖에 있는 앱도 열려 있는 동안에는 나옵니다. 아무것도 입력하지 않으면 자주 여는 항목과 열려 있는 앱이 모두 나옵니다. 지금 쓰는 앱은 맨 뒤에 두고, 창이 여러 개면 앞쪽에 둡니다.
 
-자주 여는 항목은 위로 올라옵니다. 연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글은 이 Mac에만 저장하며 설정에서 지우거나 끌 수 있습니다. 계산, 파일, 창, 탭, 웹 검색, 물어보기, 시크릿 창으로 연 바로가기는 저장하지 않습니다. 입력한 글은 웹 검색이나 물어보기를 골랐을 때만 보냅니다.
+자주 여는 항목은 위로 올라옵니다. 연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글은 이 Mac에만 저장하며 설정에서 지우거나 끌 수 있습니다. 계산, 파일, 창, 탭, 사전, 웹 검색, 물어보기, 시크릿 창으로 연 바로가기는 저장하지 않습니다. 입력한 글은 웹 검색이나 물어보기를 골랐을 때만 보냅니다.
 
 ### 앱의 창 펼치기
 
@@ -110,6 +113,36 @@ To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/rel
 | `뉴욕 오후 3시`, `런던 15:30`, `3pm new york` | 그곳이 그 시각일 때 이곳의 날짜와 시각. 그곳의 오늘을 기준으로 합니다 |
 
 macOS의 시간대에 있는 도시 이름을 한국어와 영어로 알아듣습니다. 샌프란시스코, 베이징, 하노이 같은 도시와 `미국 서부`, `인도`, `영국` 같은 이름도 됩니다. 이름은 끝까지 입력해야 합니다. 서머타임을 반영하고, 인터넷을 쓰지 않습니다.
+
+### 사전
+
+| 입력 | 결과 |
+| --- | --- |
+| `뜻 산책`, `산책 뜻`, `define walk` | 낱말의 뜻. 철자가 같은 낱말이 여럿이면 모두 나옵니다 |
+| `사과 영어로` | 두 언어 사전에서 찾은 뜻만 |
+
+- macOS의 사전 앱에서 켜 둔 사전을 읽습니다. 인터넷을 쓰지 않으며, 인터넷으로 찾는 Wikipedia는 뺍니다. 영한·한영사전이 국어사전보다 먼저 나옵니다.
+- 예문을 뺀 뜻만 한 줄로 보여 줍니다. 전체는 ↩를 눌러 사전 앱에서 보고, 뜻은 ⌘C로 복사합니다.
+- 뜻이 나오지 않으면 사전 앱의 설정에서 사전을 켜세요. `달렸다`처럼 활용한 말은 찾지 못할 수 있으니 `달리다`로 찾으세요.
+
+### 타이머와 알람
+
+| 입력 | 울리는 때 |
+| --- | --- |
+| `타이머 10분`, `타이머 10`, `타이머 1시간 반`, `timer 10m` | 그만큼 지난 뒤 |
+| `타이머 3분 라면`, `25분 뒤 알림 회의 준비` | 위와 같고, 알릴 때 이름이 나옵니다 |
+| `알람 오후 3시 회의`, `알람 15:30`, `alarm 3pm` | 그 시각. `알람 3시`처럼 오전, 오후가 없으면 먼저 오는 쪽입니다 |
+| `알람 내일 오전 9시 병원`, `알람 월요일 10시`, `알람 3월 1일 9시` | 그날 그 시각. 오전, 오후가 없으면 1시부터 6시까지는 오후입니다 |
+
+- 때가 되면 화면 오른쪽 위에 알림이 뜨고 30초쯤 소리가 납니다. **확인**을 누를 때까지 남아 있고, **5분 뒤 다시**로 미룹니다. 쓰던 앱의 키보드 입력은 끊기지 않습니다.
+- 한 시간 안에 울릴 것이 있으면 메뉴 막대 아이콘 옆에 남은 시간이 나옵니다. **설정 › 일반 › 메뉴 막대에 남은 시간 보기**에서 끕니다.
+- `타이머`를 입력하면 맞춰 둔 것이 나오고, 고르면 꺼집니다. 메뉴 막대 아이콘 우클릭 › **타이머**에서도 끕니다. 20개까지 맞춥니다.
+- DachsRun을 종료하거나 Mac이 잠자는 동안에는 울리지 않습니다. 그동안 지난 것은 다시 켜졌을 때 알립니다. 맞춘 때와 이름은 끌 때까지만 이 Mac에 저장합니다.
+- 매일이나 매주 되풀이하는 알람은 없습니다.
+
+### 색상 값
+
+`#F80`, `#FF8800`, `#FF880080`, `rgb(255 136 0 / 50%)`, `hsl(32, 100%, 50%)`을 알아듣고 색을 보여 줍니다. `#` 없이 쓰려면 `색 ff8800`처럼 앞에 `색`을 붙이세요. sRGB로 계산합니다.
 
 ### 별명과 바로가기
 
@@ -288,7 +321,7 @@ Spotlight가 이 Mac에 만들어 둔 색인을 읽습니다. 따로 색인을 �
 닥스 앱이 함께 쓰는 방식입니다. **설정 › 업데이트**나 메뉴 막대 아이콘 우클릭 › **업데이트 확인…**에서 **지금 확인**을 누르고, 새 버전이 있으면 **설치 후 재시작**을 누릅니다. 검색에 `업데이트 확인`을 입력해도 됩니다. 새 버전을 알게 되면 메뉴 막대 아이콘에 점이 붙고, 검색 창 아래에 **새 버전** 배지가 나오고, 우클릭 메뉴 맨 위에 **설치 후 재시작**이 생깁니다.
 
 - GitHub 릴리스의 DMG를 받아 개발자 서명, 번들 ID, 버전, macOS 검증을 통과한 앱으로만 바꿉니다. 실패하면 쓰던 버전을 그대로 두고 이유를 보여 줍니다. 이전 버전은 휴지통으로 옮깁니다.
-- **업데이트 자동 확인**은 기본으로 꺼져 있습니다. 켜면 하루 한 번 확인하고 받아 둔 뒤, Mac을 5분 넘게 쓰지 않고 DachsRun 창이 닫혀 있고 실행 중인 스크립트나 파일 작업이 없을 때 설치하고 다시 엽니다. 그 전에 DachsRun을 종료하면 그때 설치합니다.
+- **업데이트 자동 확인**은 기본으로 꺼져 있습니다. 켜면 하루 한 번 확인하고 받아 둔 뒤, Mac을 5분 넘게 쓰지 않고 DachsRun 창이 닫혀 있고 실행 중인 스크립트나 파일 작업, 곧 울릴 타이머가 없을 때 설치하고 다시 엽니다. 그 전에 DachsRun을 종료하면 그때 설치합니다.
 - 쓰기 가능한 응용 프로그램 폴더에서 정식 앱을 실행해야 합니다. 소스 빌드에서는 토글과 설치 버튼이 꺼지고 이유를 보여 줍니다. **지금 확인**으로 새 버전이 있는지는 알 수 있습니다.
 - 확인할 때 GitHub에 릴리스 정보를 요청할 뿐, 입력한 글이나 설정은 보내지 않습니다.
 
@@ -299,18 +332,18 @@ bash build.sh   # build/DachsRun.app
 bash test.sh    # 빌드하고 검사
 ```
 
-`test.sh`는 아무것도 열거나 복사하거나 보내지 않습니다. 소리 크기는 지금 값을 그대로 다시 써 보기만 하고, Wi‑Fi, Bluetooth, 다크 모드는 바꾸지 않습니다. 브라우저와 AI 앱으로 무엇을 어떻게 열지는 정하는 데까지만 검사합니다. 훑어보기와 창 옮기기는 화면에 잠깐 나타나므로 따로 검사합니다. 창 옮기기는 시험용 창 세 개만 쓰고, 몇 초 동안 키보드를 가져갑니다.
+`test.sh`는 아무것도 열거나 복사하거나 보내지 않습니다. 메뉴 막대에 시험용 아이콘이 잠깐 나타날 수 있습니다. 소리 크기는 지금 값을 그대로 다시 써 보기만 하고, Wi‑Fi, Bluetooth, 다크 모드는 바꾸지 않습니다. 브라우저와 AI 앱으로 무엇을 어떻게 열지는 정하는 데까지만 검사합니다. 훑어보기와 창 옮기기는 화면에 잠깐 나타나므로 따로 검사합니다. 창 옮기기는 시험용 창 세 개만 쓰고, 몇 초 동안 키보드를 가져갑니다.
 
 ```sh
 build/DachsRun.app/Contents/MacOS/DachsRun --check look
 build/DachsRun.app/Contents/MacOS/DachsRun --check reach
 ```
 
-배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.2.0` 같은 태그의 릴리스에 `DachsRun-0.2.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
+배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.3.0` 같은 태그의 릴리스에 `DachsRun-0.3.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
 
 ```sh
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Tongue.swift Sources/Updater.swift Tests/UpdateTest.swift -o build/UpdateTest
-build/UpdateTest 0.2.0
+build/UpdateTest 0.3.0
 ```
 
 ## 라이선스

@@ -6,9 +6,27 @@ enum Calc {
     static func value(_ text: String) -> Decimal? {
         // 2026-12-25 is a date.
         guard text.count <= 200, text.range(of:#"^\s*\d{4}-\d{1,2}-\d{1,2}\s*$"#,options:.regularExpression) == nil else { return nil }
+        if let share = share(text) { return share }
         var reader = Reader(text)
         guard let result = reader.sum(), reader.done, reader.worked, !result.number.isNaN else { return nil }
         return result.number
+    }
+    private static let shares: [(NSRegularExpression,Int?)] = ([(#"^(.+?)\s*의\s*([\d.]+)\s*[%％]$"#,0),(#"^([\d.]+)\s*[%％]\s*of\s+(.+)$"#,nil),(#"^(.+?)(?:\s+|\s*에서\s*)([\d.]+)\s*[%％]\s*(?:할인|세일|빼기|인하|감소|off)$"#,-1),
+                                 (#"^(.+?)(?:\s+|\s*에서\s*)([\d.]+)\s*[%％]\s*(?:인상|추가|더하기|증가)$"#,1)] as [(String,Int?)]).map { (try! NSRegularExpression(pattern:$0.0,options:.caseInsensitive),$0.1) }
+    /// Shares as they are said: 3만원의 20%, 15% of 80, 3만원 20% 할인.
+    private static func share(_ text: String) -> Decimal? {
+        let text = text.trimmingCharacters(in:.whitespaces)
+        guard text.contains(where:{ "%％".contains($0) }) else { return nil }
+        for (form,way) in shares {
+            guard let match = form.firstMatch(in:text,range:NSRange(text.startIndex...,in:text)), let one = Range(match.range(at:1),in:text), let two = Range(match.range(at:2),in:text) else { continue }
+            // In English the share comes first.
+            var whole = Reader(String(text[way == nil ? two : one])), share = Reader(String(text[way == nil ? one : two]))
+            guard let base = whole.sum(), whole.done, !base.percent, let rate = share.sum(), share.done else { continue }
+            let some = base.number*rate.number/100
+            guard let way, way != 0 else { return some }
+            return way < 0 ? base.number-some : base.number+some
+        }
+        return nil
     }
     static func show(_ value: Decimal, grouped: Bool = true) -> String {
         let format = NumberFormatter()

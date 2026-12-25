@@ -40,6 +40,8 @@ final class RunModel: ObservableObject {
     private var scanned = Date.distantPast, scanning = false
     /// Files found for what was typed last. They come in a moment after the rest.
     private var filed = [Entry]()
+    /// What the dictionaries say to the word that was asked last. Nil until they have answered.
+    private var meant: [Entry]?, meantFor: Words.Asked?
     /// The tabs of the open browsers, read once each time the search opens and something is typed.
     private var tabs = [Entry]()
     private var tabsRead = false, tabsTurn = 0
@@ -65,6 +67,10 @@ final class RunModel: ObservableObject {
     var look: () -> Outside = { Outside() }
     /// Looks for files and answers later, on the main thread.
     var find: (String,@escaping ([Entry]) -> Void) -> Void = { _,_ in }
+    /// Looks a word up and answers later, on the main thread.
+    var define: (Words.Asked,@escaping ([Words.Sense]) -> Void) -> Void = { _,_ in }
+    /// The timers and alarms that wait, the next one first.
+    var alarms: () -> [Alarm] = { [] }
     /// Reads the tabs and answers later, on the main thread, with whether all of them are in.
     var readTabs: (@escaping ([Tab],Bool) -> Void) -> Void = { _ in }
     var readOpen: () -> [OpenApp] = { [] }
@@ -102,6 +108,7 @@ final class RunModel: ObservableObject {
         refresh()
         seek()
         seekTabs()
+        seekWord()
         // Once the typing has stopped, and the letters themselves were spoken.
         say(text.isEmpty ? "" : spoken,0.8)
     }
@@ -114,7 +121,23 @@ final class RunModel: ObservableObject {
     /// A sum is no name of a file. An address may be one: report.pdf has the form of both.
     private var seeks: Bool {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        return prefs.files && Emoji.asked(text) == nil && Files.predicate(typed) != nil && Calc.value(typed) == nil && Units.read(typed) == nil
+        return prefs.files && !told && Files.predicate(typed) != nil && !worked(typed)
+    }
+    /// What says itself what it looks for: nothing else is mixed in.
+    private var told: Bool { Emoji.asked(text) != nil || Bell.opens(text) || wanted != nil }
+    /// The word whose meaning is asked for. 내용 계약 의미 looks inside files.
+    private var wanted: Words.Asked? { prefs.files && Files.inside(text.trimmingCharacters(in:.whitespacesAndNewlines)) != nil ? nil : Words.asked(text) }
+    /// A sum, an amount or a colour, which is no name of anything. #1234 may also be the number of something.
+    private func worked(_ typed: String) -> Bool { Calc.value(typed) != nil || Units.read(typed) != nil || Shade.read(typed) != nil && !(typed.hasPrefix("#") && (typed.count <= 5 || typed.dropFirst().allSatisfy(\.isNumber))) }
+    private func seekWord() {
+        guard let asked = wanted else { (meant,meantFor) = (nil,nil); return }
+        let typed = text
+        define(asked) { [weak self] found in
+            guard let self, self.text == typed else { return }
+            self.meantFor = asked
+            self.meant = found.isEmpty ? [Words.missing(asked)] : Words.entries(found)
+            self.relist()
+        }
     }
     private func seek() {
         guard seeks else { return }
@@ -128,7 +151,7 @@ final class RunModel: ObservableObject {
     /// One letter names too many tabs and windows, and a sum none.
     private var names: Bool {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        return Search.normalize(typed).count >= 2 && Emoji.asked(text) == nil && Files.inside(typed) == nil && Calc.value(typed) == nil && Units.read(typed) == nil
+        return Search.normalize(typed).count >= 2 && !told && Files.inside(typed) == nil && !worked(typed)
     }
     /// Windows to be found by their own name. Those of an app that is found itself are under that, and a browser's are known by their tabs.
     private func rooms(_ apps: [String]) -> [Entry] {
@@ -155,6 +178,7 @@ final class RunModel: ObservableObject {
         tabs = []
         windowsTurn += 1
         windows = []
+        (meant,meantFor) = (nil,nil)
         // The rows of the last search name them too.
         if shown.contains(where:{ [.tab,.window].contains($0.kind) }) { shown.removeAll { [.tab,.window].contains($0.kind) } }
     }
@@ -246,10 +270,22 @@ final class RunModel: ObservableObject {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
         // These say what they look for, so nothing else is mixed in.
         if let word = Emoji.asked(text) { return Emoji.find(word) }
+        if let asked = wanted {
+            // The rows of the last word stay until the new ones are in, but ↩ already opens the new one.
+            var rows = meant ?? [Words.waiting(asked)]
+            if meantFor != asked { rows = rows.map { Entry(id:$0.id,kind:$0.kind,title:$0.title,detail:$0.detail,icon:$0.icon,action:.word(asked.word,""),note:$0.note) } }
+            // 네이버 산책 뜻 is still a search in a place of one's own.
+            let own = prefs.spots.compactMap { $0.entry(typed) } + Scripts.asked(typed,catalog)
+            return Array(own.prefix(3)) + rows + [prefs.engine.entry(typed)] + (prefs.asks ? [prefs.assistant.entry(typed)] : [])
+        }
+        let running = alarms().map { Bell.entry($0,now:now) }
+        // Those that run come last, or a second ↩ would turn one off.
+        if Bell.opens(text) { return Bell.offers(now:now) + running }
         if prefs.files, let inside = Files.inside(typed) { return filed + [prefs.engine.entry(inside)] }
-        let forms = Names.forms(typed)
+        // By that word alone they come after the command, or ↩ would turn one off instead of setting another.
+        let forms = Names.forms(typed), named = Bell.names(typed)
         func ranked(_ score: (Entry) -> Double?) -> [(Entry,Double)] {
-            catalog.compactMap { entry -> (Entry,Double)? in
+            (catalog + (named ? [] : running)).compactMap { entry -> (Entry,Double)? in
                 guard var value = score(entry) else { return nil }
                 if entry.own.contains(where:forms.contains) { value += 200 }
                 // Of two that fit alike, an app is wanted more often than a setting.
@@ -260,16 +296,18 @@ final class RunModel: ObservableObject {
         }
         var near = ranked { Rank.score(query,$0.fields) }
         // With nothing by that name, what it may have been meant to be. An address or a sum was meant as it is.
-        if near.isEmpty, Address.url(typed) == nil, Calc.value(typed) == nil, Units.read(typed) == nil { near = Array(ranked { Rank.near(query,$0.fields) }.prefix(3)) }
+        if near.isEmpty, Address.url(typed) == nil, !worked(typed) { near = Array(ranked { Rank.near(query,$0.fields) }.prefix(3)) }
         // The name of a place that is searched, and what to look for there.
         var list = prefs.spots.compactMap { $0.entry(typed) } + Scripts.asked(typed,catalog) + [Control.volume(typed)].compactMap { $0 }
         if let day = Dates.entry(typed,now:now) { list.append(day) }
         else if let hour = Zones.entry(typed,now:now) { list.append(hour) }
+        else if let bell = Bell.read(typed,now:now).flatMap({ Bell.entry($0,now:now) }) { list.append(bell) }
         else if let amount = Units.entry(typed) { list.append(amount) }
         else if let value = Calc.value(typed) {
             let korean = Calc.korean(value)
             list.append(Entry(id:"sum",kind:.sum,title:Calc.show(value),detail:t(korean ?? "계산 결과","Result"),icon:.symbol("equal"),action:.copy(Calc.show(value,grouped:false))))
         }
+        list += Shade.entries(typed)
         let link = Address.entry(typed)
         // Safari.app is an address in form, but it names an app here.
         if let link, near.isEmpty { list.append(link) }
@@ -282,6 +320,7 @@ final class RunModel: ObservableObject {
         let after = engines.map { $0.entry(typed) } + helpers.map { $0.entry(typed) }
         // While files are looked for, rows are kept free for them. The apps above stay where they are when the files come in.
         list += near.prefix(max(1,most-after.count-(seeks ? 2 : 0)-min(2,pages.count))).map(\.0)
+        if named { list += running.prefix(max(1,most-after.count-list.count)) }
         if let link, !near.isEmpty { list.append(link) }
         list += pages.prefix(max(2,most-after.count-list.count-min(2,filed.count)))
         list += filed

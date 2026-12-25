@@ -143,6 +143,8 @@ struct Preferences: Codable, Equatable {
     /// Only the keys that differ from the usual ones, by the name of what they do.
     var keys = [String:Shortcut]()
     var autoUpdate = false
+    /// Show the time left of the next timer in the menu bar.
+    var countdown = true
     /// Keep what is copied. Off until it is asked for.
     var clips = false
     /// Opens what was copied. Taken only while that is kept.
@@ -183,6 +185,7 @@ struct Preferences: Codable, Equatable {
         hots = value(.hots,hots)
         keys = value(.keys,keys)
         autoUpdate = value(.autoUpdate,autoUpdate)
+        countdown = value(.countdown,countdown)
         clips = value(.clips,clips)
         clipKey = value(.clipKey,clipKey)
         clipDays = value(.clipDays,clipDays)

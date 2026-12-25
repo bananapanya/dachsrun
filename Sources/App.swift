@@ -112,6 +112,10 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var itemKeys = [Hotkey]()
     private var sync: Sync!
     private var welcome: NSWindow?
+    private var alarms: Alarms!
+    private var bell: BellPanel?
+    private var counter: Timer?, ringer: Timer?
+    private var watchingAlarms: AnyCancellable?, watchingBell: AnyCancellable?
     private var clips: ClipModel!
     private var clipPanel: ClipPanel!
     private var watcher: ClipWatcher!
@@ -169,6 +173,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.openSettings = { [weak self] in self?.showSettings() }
         model.act = { [weak self] in self?.act($0,$1) }
         model.find = { [files,weak model] in files.drives = model?.prefs.drives == true; files.find($0,$1) }
+        model.define = Words.find
+        alarms = Alarms(store)
+        model.alarms = { [weak self] in self?.alarms.waiting ?? [] }
         model.openScripts = { [weak self] in self?.openScripts() }
         model.say = { Voice.say($0,after:$1) }
         sync = Sync(store)
@@ -242,6 +249,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         makeItem()
         installKey()
         installItemKeys()
+        startAlarms()
         model.load()
         sync.look()
         if let problem = UserDefaults.standard.string(forKey:"lastUpdateError") {
@@ -303,6 +311,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil)
             if panel.isVisible { panel.place() }
         }
+        if now.countdown != old.countdown { countDown() }
         if model.prefs.autoUpdate != old.autoUpdate { model.updater.schedule(model.prefs.autoUpdate) }
     }
     private func installKey() {
@@ -385,7 +394,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 item.setString(url.lastPathComponent,forType:.string)
                 NSPasteboard.general.clearContents()
                 toast(NSPasteboard.general.writeObjects([item]) ? t("‘\(entry.title)’ 복사했습니다","Copied “\(entry.title)”") : t("복사하지 못했습니다","Could not be copied"))
-            case (.copy,nil): if let text = entry.text { copy(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text,[.snip,.emoji].contains(entry.kind) ? t("복사했습니다","Copied") : t("주소를 복사했습니다","Address copied")) }
+            case (.copy,nil): if let text = entry.text { copy(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text,[.snip,.emoji,.word].contains(entry.kind) ? t("복사했습니다","Copied") : t("주소를 복사했습니다","Address copied")) }
             default: break
             }
             return
@@ -423,6 +432,12 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .scripts: openScripts()
         case .welcome: showWelcome()
         case .report: report()
+        case .word(let word,_): if let page = Words.page(word) { open(page) }
+        case .alarm(let wanted):
+            guard let alarm = wanted.alarm(), alarm.due > Date() else { toast(t("이미 지난 시각입니다","That time has passed")); return }
+            let clock = Alarm.clock(alarm.due)
+            toast(alarms.add(alarm) ? t("‘\(alarm.title)’ \(clock)에 알립니다","“\(alarm.title)” rings at \(clock)") : t("타이머는 \(Alarms.most)개까지 맞출 수 있습니다","There can be \(Alarms.most) timers at most"))
+        case .unset(let id): if let alarm = alarms.remove(id) { toast(t("‘\(alarm.title)’ 껐습니다","“\(alarm.title)” is off")) }
         case .skin(let skin): model.prefs.skin = skin; toast(t("‘\(skin.name)’ 테마로 바꿨습니다","Theme changed to “\(skin.name)”"))
         case .look(let look): model.prefs.look = look; toast(t("밝기를 ‘\(look.name)’\(Hangul.toward(look.name)) 바꿨습니다","Appearance changed to “\(look.name)”"))
         }
@@ -515,6 +530,60 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case (nil,nil): break
         }
     }
+
+    // MARK: - Timers
+
+    private func startAlarms() {
+        alarms.rang = { [weak self] due in
+            self?.sound()
+            let text = due.map(\.title).joined(separator:", ")
+            NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,userInfo:[.announcement:text,.priority:NSAccessibilityPriorityLevel.high.rawValue])
+        }
+        watchingAlarms = alarms.$waiting.receive(on:DispatchQueue.main).sink { [weak self] _ in self?.countDown() }
+        watchingBell = alarms.$ringing.receive(on:DispatchQueue.main).sink { [weak self] _ in self?.ring() }
+        alarms.start()
+    }
+    /// The time left of the next one, beside the icon in the menu bar.
+    private func countDown() {
+        counter?.invalidate()
+        counter = nil
+        let now = Date(), next = model.prefs.countdown ? alarms.waiting.first : nil, text = next?.count(now)
+        if let item { Self.count(text,on:item) }
+        guard let next else { return }
+        // With the second that is shown, or now and then while there is nothing to show yet.
+        let left = next.due.timeIntervalSince(now), part = left.truncatingRemainder(dividingBy:1)
+        let timer = Timer(timeInterval:text == nil ? min(60,max(1,left-3599)) : max(0.05,part)+0.01,repeats:false) { [weak self] _ in self?.countDown() }
+        RunLoop.main.add(timer,forMode:.common)
+        counter = timer
+    }
+    static func count(_ text: String?, on item: NSStatusItem) {
+        guard let button = item.button, button.title != text ?? "" else { return }
+        button.font = .monospacedDigitSystemFont(ofSize:NSFont.systemFontSize(for:.small),weight:.medium)
+        button.title = text ?? ""
+        button.imagePosition = text == nil ? .imageOnly : .imageLeading
+        item.length = text == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+    }
+    /// Shows what rings until it was seen.
+    private func ring() {
+        guard !alarms.ringing.isEmpty else { ringer?.invalidate(); ringer = nil; bell?.orderOut(nil); return }
+        let panel = bell ?? BellPanel(alarms)
+        bell = panel
+        panel.fit()
+        panel.orderFrontRegardless()
+    }
+    /// For half a minute, or until nothing rings any more.
+    private func sound() {
+        ringer?.invalidate()
+        var left = 12
+        let timer = Timer(timeInterval:2.5,repeats:true) { timer in
+            left -= 1
+            if left > 0 { NSSound(named:"Glass")?.play() } else { timer.invalidate() }
+        }
+        NSSound(named:"Glass")?.play()
+        RunLoop.main.add(timer,forMode:.common)
+        ringer = timer
+    }
+    @objc private func stopAlarm(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { alarms.remove(id) } }
 
     // MARK: - Windows
 
@@ -746,6 +815,16 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(t("검색 열기","Open Search"),#selector(openSearch))
         add(t("열린 창 보기","Open Windows"),#selector(openWindows))
         add(t("클립보드 기록","Clipboard History"),#selector(openClips))
+        if !alarms.waiting.isEmpty {
+            let list = NSMenu(), now = Date()
+            list.autoenablesItems = false
+            list.addItem(withTitle:t("누르면 끕니다","Click one to turn it off"),action:nil,keyEquivalent:"").isEnabled = false
+            for alarm in alarms.waiting {
+                let entry = list.addItem(withTitle:[alarm.title,alarm.left(now),Alarm.clock(alarm.due,now:now)].joined(separator:" · "),action:#selector(stopAlarm(_:)),keyEquivalent:"")
+                (entry.target,entry.representedObject) = (self,alarm.id)
+            }
+            menu.addItem(withTitle:t("타이머 \(alarms.waiting.count)개","Timers (\(alarms.waiting.count))"),action:nil,keyEquivalent:"").submenu = list
+        }
         menu.addItem(.separator())
         add(t("설정…","Settings…"),#selector(openSettings))
         menu.addItem(.separator())
@@ -805,7 +884,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let timer = Timer(timeInterval:30,repeats:true) { [weak self] _ in
             // A question that still waits for its answer, or a script at work, would be cut short.
             guard let self, self.model.updater.waitingForIdle, !self.panel.isVisible, !self.spread.isVisible, !self.clipPanel.isVisible, self.settings?.isVisible != true, self.welcome?.isVisible != true,
-                  NSApp.modalWindow == nil, self.jobs == 0, !self.carrying, Self.idleTime() >= 300 else { return }
+                  NSApp.modalWindow == nil, self.jobs == 0, !self.alarms.busy, !self.carrying, Self.idleTime() >= 300 else { return }
             self.model.updater.install()
         }
         timer.tolerance = 10

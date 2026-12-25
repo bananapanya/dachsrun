@@ -74,20 +74,32 @@ struct Row: View {
             }.buttonStyle(.plain).focusable(false).fixedSize().help(open ? t("창 접기 ←","Hide Windows ←") : t("창 펼치기 →","Show Windows →")).accessibilityLabel(t("창 \(count)개 ","\(count) windows, ") + (open ? t("접기","Hide") : t("펼치기","Show")))
         }
     }
+    /// A word over what it means, as that is longer than fits beside it.
+    private var word: some View {
+        VStack(alignment:.leading,spacing:Theme.sized(1)) {
+            HStack(spacing:6) {
+                Text(entry.title).font(Theme.font(Theme.sized(13),.semibold)).layoutPriority(1)
+                if !entry.note.isEmpty { Text(entry.note).font(Theme.font(Theme.sized(11))).foregroundStyle(quiet) }
+            }.lineLimit(1)
+            Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink : .text.opacity(0.85)).lineLimit(1).truncationMode(.tail)
+        }
+    }
     var body: some View {
         HStack(spacing:12) {
             // The windows of an app stand a step to the right of it.
             if entry.under != nil { Color.clear.frame(width:Theme.sized(16),height:1) }
             EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
-            Group {
-                if local { Marked(text:entry.title,query:model.query,chosen:chosen) } else { Text(entry.title) }
-            }.font(Theme.font(Theme.sized(entry.kind == .sum ? 18 : 14),entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            if entry.kind == .word { word } else {
+                Group {
+                    if local { Marked(text:entry.title,query:model.query,chosen:chosen) } else { Text(entry.title) }
+                }.font(Theme.font(Theme.sized(entry.kind == .sum ? 18 : 14),entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            }
             fold
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
             HStack(spacing:6) {
                 if model.isOpen(entry) { Circle().fill(chosen ? Color.ink : .accent).frame(width:Theme.sized(6),height:Theme.sized(6)).accessibilityHidden(true) }
-                Text(entry.detail + (model.isOpen(entry) ? t(" · 열려 있음"," · open") : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head)
+                if entry.kind != .word { Text(entry.detail + (model.isOpen(entry) ? t(" · 열려 있음"," · open") : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head) }
             }
             Text(index < 9 ? "⌘\(index+1)" : "").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(quiet)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
@@ -113,6 +125,9 @@ struct EntryIcon: View {
         case .file(let path): GeometryReader { Picture(path:path,size:min($0.size.width,$0.size.height)) }
         case .symbol(let name): Symbol(name:name,chosen:chosen,factor:factor)
         case .text(let text): Text(text).font(.system(size:(20*factor).rounded())).fixedSize().accessibilityHidden(true)
+        // With a line around it, or white would be nothing on a white row.
+        case .color(let color): Theme.skin.edge(6).fill(Color(nsColor:color)).overlay { Theme.skin.edge(6).stroke((chosen ? Color.ink : .text).opacity(0.3),lineWidth:1) }
+            .frame(width:(24*factor).rounded(),height:(24*factor).rounded()).accessibilityHidden(true)
         }
     }
 }
@@ -319,6 +334,10 @@ struct SettingsView: View {
                 Spacer()
                 Button(t("기록 지우기","Clear")) { model.forgetHabits() }.disabled(model.habits.isEmpty)
             }
+        }
+        Section(t("타이머","Timers")) {
+            Toggle(t("메뉴 막대에 남은 시간 보기","Show the time left in the menu bar"),isOn:$model.prefs.countdown)
+            note(t("‘타이머 10분’이나 ‘알람 오후 3시 회의’를 입력해 맞춥니다. 한 시간 안에 울릴 것이 있을 때만 나옵니다.","Type “timer 10 min” or “alarm 3pm meeting” to set one. It shows only when one rings within the hour."))
         }
         Section(t("설정 옮기기","Move Settings")) {
             LabeledContent(t("파일로","As a file")) {

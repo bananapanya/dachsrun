@@ -41,7 +41,7 @@ enum Zones {
     static func place(_ name: String) -> Place? { Names.forms(name.trimmingCharacters(in:.whitespaces)).lazy.compactMap { places[$0] }.first }
 
     enum Answer { case now(Place), then(Place,Date) }
-    private static let hour = [#"^(오전|오후|아침|낮|저녁|밤|새벽)?\s*(\d{1,2})\s*시(?:\s*(?:(\d{1,2})\s*분|(반)))?$"#,#"^(오전|오후)?\s*(\d{1,2}):(\d{2})()$"#,#"^()(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)$"#].map { try! NSRegularExpression(pattern:$0) }
+    private static let hour = [#"^(오전|오후|아침|낮|저녁|밤|새벽)?\s*(\d{1,2})\s*시(?:\s*(?:(\d{1,2})\s*분|(반)))?$"#,#"^(오전|오후|아침|낮|저녁|밤|새벽)?\s*(\d{1,2}):(\d{2})()$"#,#"^()(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)$"#].map { try! NSRegularExpression(pattern:$0) }
     /// Hours and minutes since midnight.
     static func clock(_ text: String) -> (Int,Int)? {
         for (index,form) in hour.enumerated() {

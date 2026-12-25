@@ -24,10 +24,11 @@ struct Field {
 }
 
 struct Entry: Identifiable {
-    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window, snip, emoji, script }
-    enum Icon { case file(String), symbol(String), text(String) }
+    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window, snip, emoji, script, word, alarm }
+    enum Icon { case file(String), symbol(String), text(String), color(NSColor) }
     enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab), window(Win), snap(Snap),
-                                  control(Control), volume(Int), paste(String), type(String), script(URL,String), shortcut(String), scripts, welcome, report }
+                                  control(Control), volume(Int), paste(String), type(String), script(URL,String), shortcut(String), scripts, welcome, report,
+                                  word(String,String), alarm(Bell.Wanted), unset(String) }
     let id: String
     let kind: Kind
     let title: String
@@ -40,6 +41,8 @@ struct Entry: Identifiable {
     var own = [[UInt16]]()
     /// The app this window is listed under, by the identifier of its row.
     var under: String?
+    /// How a word is said, beside the word itself.
+    var note = ""
 
     static func app(_ name: String, _ others: [String], bundle: String, url: URL) -> Entry {
         let names = [name] + others.filter { $0 != name }
@@ -58,7 +61,7 @@ enum Catalog {
     /// What DachsRun and the Mac do themselves. 설정 alone is left to System Settings.
     static let clips = Entry(id:"command:clips",kind:.command,title:t("클립보드 기록","Clipboard History"),detail:"DachsRun",icon:.symbol("doc.on.clipboard"),action:.clips,
                              fields:(Tongue.both("클립보드 기록","Clipboard History") + ["클립보드","복사한 것","붙여넣기 기록","paste"]).map(Field.init))
-    static let commands: [Entry] = [windows,clips,Emoji.command,Scripts.command] + Power.allCases.map(\.entry) + [
+    static let commands: [Entry] = [windows,clips,Words.command,Bell.command,Emoji.command,Scripts.command] + Power.allCases.map(\.entry) + [
         Entry(id:"command:welcome",kind:.command,title:t("처음 안내 보기","Show Welcome"),detail:"DachsRun",icon:.symbol("sparkles.rectangle.stack"),action:.welcome,
               fields:(Tongue.both("처음 안내 보기","Show Welcome") + ["사용법","닥스런 도움말","Help"]).map(Field.init)),
         Entry(id:"command:report",kind:.command,title:t("문제 신고","Report a Problem"),detail:"DachsRun",icon:.symbol("exclamationmark.bubble"),action:.report,

@@ -263,7 +263,8 @@ extension Checks {
         for name in names { plain(name,"a name") }
         let model = Demo.model()
         for (typed,wanted) in [("mute",Control.mute.entry.title),("음소거",Control.mute.entry.title),("left half","Left Half"),("왼쪽 절반","Left Half"),("lock screen","Lock Screen"),("화면 잠금","Lock Screen"),("clipboard","Clipboard History"),
-                               ("ㅅㅈ","Settings"),("bluetooth","Bluetooth"),("volume 30","Volume 30%"),("1+2","3"),("safrai","Safari"),("privacy & security","Privacy & Security"),("3 km","1.8641 mi"),("10 m2","107.64 ft²"),("5 geun","5 geun"),("120 min to h","2 h")] {
+                               ("ㅅㅈ","Settings"),("bluetooth","Bluetooth"),("volume 30","Volume 30%"),("1+2","3"),("safrai","Safari"),("privacy & security","Privacy & Security"),("3 km","1.8641 mi"),("10 m2","107.64 ft²"),("5 geun","5 geun"),("120 min to h","2 h"),
+                               ("timer 10 min","10 min timer"),("timer 90 min tea","tea"),("20% of 50","10"),("define","Define a Word"),("set a timer","Set a Timer")] {
             model.search(typed)
             guard wanted != "Settings", wanted != "5 geun" else { continue }
             check(model.shown.contains { $0.title == wanted },"\(typed) finds \(wanted), not \(model.shown.first?.title ?? "nothing")")

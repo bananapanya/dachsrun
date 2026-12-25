@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("english",english),("mac",mac),("look",look),("reach",reach)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("words",words),("timers",timers),("colors",colors),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("english",english),("mac",mac),("look",look),("reach",reach)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look","reach","english"]
     static func run(_ name: String?) {
@@ -73,10 +73,11 @@ enum Checks {
         func shows(_ text: String) -> String? { Calc.value(text).map { Calc.show($0) } }
         for (text,wanted) in [("1+2","3"),("2+3*4","14"),("(2+3)*4","20"),("0.1+0.2","0.3"),("10/4","2.5"),("-3+5","2"),("2^10","1,024"),("-2^2","-4"),("1,200*3","3,600"),
                               ("6×7","42"),("9÷3","3"),("30000+10%","33,000"),("30000*10%","3,000"),("50%","0.5"),("3만","30,000"),("3만 5천","35,000"),("1억 2천만","120,000,000"),
-                              ("1억2,000만 / 12","10,000,000"),("3만원 * 12","360,000"),("1.5만","15,000"),("2--3","5"),("10-20","-10"),("5백","500")] {
+                              ("1억2,000만 / 12","10,000,000"),("3만원 * 12","360,000"),("1.5만","15,000"),("2--3","5"),("10-20","-10"),("5백","500"),
+                              ("3만원의 20%","6,000"),("50000의 7.5%","3,750"),("15% of 80","12"),("3만원 20% 할인","24,000"),("30000 20% 할인","24,000"),("12,000원에서 10% 할인","10,800"),("80 25% off","60"),("5만원 10% 추가","55,000"),("20000+10000 10% 인상","33,000")] {
             check(shows(text) == wanted,"\(text) is \(wanted), not \(shows(text) ?? "nothing")")
         }
-        for text in ["","2026","3.14","010-1234-5678","2026-12-25","1+","*3","1/0","(1+2","1+2)","메모","1password","만","3만 2억","1..2+1","2^1000","2^0.5","-5","1,2,"] {
+        for text in ["","2026","3.14","010-1234-5678","2026-12-25","1+","*3","1/0","(1+2","1+2)","메모","1password","만","3만 2억","1..2+1","2^1000","2^0.5","-5","1,2,","커피 20% 할인","20% 할인","3만원 할인","의 20%","of 80","15% of","10% 20% 할인"] {
             check(Calc.value(text) == nil,"\(text) is no sum")
         }
         check(Calc.value(String(repeating:"(",count:200)) == nil && Calc.value(String(repeating:"-",count:199) + "1") == nil,"deep nesting ends")
@@ -1064,7 +1065,7 @@ enum Checks {
             check(first(typed,fresh) == wanted,"\(typed) finds \(wanted), not \(fresh.shown.first?.title ?? "nothing")")
         }
         check(Power.allCases.filter(\.asks) == [.restart,.shutdown,.logout] && Power.restart.entry.verb == "실행" && Power.restart.entry.detail.contains("확인"),"macOS asks before it restarts")
-        check(Set(Catalog.commands.map(\.id)).count == Catalog.commands.count && Catalog.commands.count == Power.allCases.count+9,"each command once")
+        check(Set(Catalog.commands.map(\.id)).count == Catalog.commands.count && Catalog.commands.count == Power.allCases.count+11,"each command once")
     }
     private static func update() {
         let updates = RunUpdater()

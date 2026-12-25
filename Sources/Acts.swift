@@ -93,6 +93,9 @@ extension Entry {
         case .power, .update, .leave, .snap, .control, .script, .shortcut: return t("실행","Run")
         case .volume: return t("바꾸기","Set")
         case .paste: return t("붙여넣기","Paste")
+        case .word: return t("사전에서 보기","Open in Dictionary")
+        case .alarm: return t("시작","Start")
+        case .unset: return t("끄기","Turn Off")
         case .ask: return t("묻기","Ask")
         case .skin, .look: return t("바꾸기","Switch")
         case .tab: return t("탭으로 이동","Go to Tab")
@@ -104,6 +107,7 @@ extension Entry {
     var text: String? {
         switch action {
         case .copy(let text), .paste(let text): return text
+        case .word(_,let text): return text.isEmpty ? nil : text
         case .open(let url): return kind == .link || kind == .spot ? url.absoluteString : nil
         default: return nil
         }
@@ -117,6 +121,7 @@ extension Entry {
         case .file: return [.open,.with,.reveal,.look,.copy,.path,.rename,.move,.trash]
         case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link || kind == .spot ? [.copy,.nick] : []) + (kind == .spot ? [.hot] : [])
         case .paste: return [.open,.copy] + (kind == .snip ? [.nick,.hot] : [])
+        case .word(_,let text): return [.open] + (text.isEmpty ? [] : [.copy])
         case .ask: return [.open] + (both ? [.other] : []) + (hides ? [.secret] : [])
         default: return [.open] + (nameable ? [.nick,.hot] : [])
         }
