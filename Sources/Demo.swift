@@ -142,6 +142,7 @@ enum Demo {
         let open = [win(11,t("메모","Notes"),"com.apple.Notes",t("신제품 기획안","Launch plan"),notes),win(21,"Visual Studio Code","com.microsoft.VSCode",t("기획서.md — dachsrun","plan.md — dachsrun"),code,5)]
         model.scan = { entries }; model.outside = outside(); model.use(entries)
         model.find = { $1(find($0,paths)) }
+        model.define = define
         model.readWindows = { $0(open) }
         model.readTabs = { $0([Tab(title:t("기획 회의록 - Google Docs","Planning notes - Google Docs"),browser:"Google Chrome",path:chrome,current:true)],true) }
         model.readOpen = { ["com.apple.Notes","com.microsoft.VSCode","com.google.Chrome"].map { OpenApp(bundle:$0) } }
@@ -172,7 +173,8 @@ enum Demo {
             try? rep.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("dachsrun-" + name + (Tongue.english ? ".en" : "") + ".png"))
         }
         model.show()
-        for (name,text) in [("search",t("기획","plan")),("typo",t("rPtksrl","chorme")),("sum",t("3만 5천 * 12","72 f in c")),("place",t("절반","half")),("emoji",t("이모지 하트","emoji heart"))] {
+        for (name,text) in [("search",t("기획","plan")),("typo",t("rPtksrl","chorme")),("sum",t("3만 5천 * 12","72 f in c")),("place",t("절반","half")),("emoji",t("이모지 하트","emoji heart")),
+                            ("word",t("뜻 산책","define dachshund")),("timer",t("타이머 25분 회의 준비","timer 25 min standup"))] {
             model.search(text); panel.fit(model.shown.count); save(name,panel)
         }
         save("windows",narrow)
