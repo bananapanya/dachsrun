@@ -21,16 +21,24 @@ enum Tool {
         let stop = DispatchWorkItem { late = true; process.terminate() }
         if let limit { DispatchQueue.global().asyncAfter(deadline:.now()+limit,execute:stop) }
         // Both are read as they come. A pipe that is full would hold the tool up.
-        var texts = [Data(),Data()]
-        let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations:2) { index in
-            let file = [out,problem][index].fileHandleForReading
-            var all = Data()
-            while let part = try? file.read(upToCount:65536), !part.isEmpty { if all.count < most { all.append(part) } }
-            lock.lock(); texts[index] = all; lock.unlock()
+        var texts = [Data(),Data()], open = [true,true]
+        let lock = NSLock(), ends = DispatchGroup()
+        for (index,pipe) in [out,problem].enumerated() {
+            ends.enter()
+            // The pipe is held on to until its end, and what comes after the answer is thrown away.
+            pipe.fileHandleForReading.readabilityHandler = { file in
+                let part = file.availableData
+                lock.lock(); defer { lock.unlock() }
+                if !part.isEmpty { if texts[index].count < most { texts[index].append(part) }; return }
+                pipe.fileHandleForReading.readabilityHandler = nil
+                if open[index] { open[index] = false; ends.leave() }
+            }
         }
         process.waitUntilExit()
         stop.cancel()
+        // Something it left running keeps the pipes open for as long as it likes, and is not waited for.
+        _ = ends.wait(timeout:.now()+0.5)
+        lock.lock(); defer { lock.unlock() }
         return late ? nil : Outcome(status:process.terminationStatus,out:String(decoding:texts[0],as:UTF8.self),problem:String(decoding:texts[1],as:UTF8.self))
     }
 }

@@ -90,6 +90,8 @@ enum Control: String, CaseIterable {
         case .wifi:
             guard let port = CWWiFiClient.shared().interface() else { return t("Wi‑Fi가 없는 Mac입니다","This Mac has no Wi‑Fi") }
             let on = port.powerOn()
+            // Someone who works on this Mac from afar would be locked out.
+            guard !on || Self.agreed(t("Wi‑Fi를 끌까요?","Turn Wi‑Fi off?"),t("이 Mac을 원격으로 쓰고 있다면 연결이 끊기고, 여기서 다시 켜야 합니다.","If you are using this Mac remotely, you will be disconnected and it has to be turned on again here.")) else { return "" }
             do { try port.setPower(!on) } catch { Log.note("wifi \((error as NSError).code)"); return t("Wi‑Fi를 바꾸지 못했습니다 · ","Wi‑Fi could not be switched · ") + error.localizedDescription }
             return on ? t("Wi‑Fi를 껐습니다","Wi‑Fi is off") : t("Wi‑Fi를 켰습니다","Wi‑Fi is on")
         case .bluetooth:
@@ -105,7 +107,7 @@ enum Control: String, CaseIterable {
             }
             let on = get() != 0
             // Without another keyboard or mouse there would be no way to turn it on again.
-            guard !on || Self.agreed() else { return "" }
+            guard !on || Self.agreed(t("Bluetooth를 끌까요?","Turn Bluetooth off?"),t("Bluetooth 키보드, 마우스, 이어폰의 연결이 끊깁니다. 다시 켜려면 다른 키보드나 마우스가 있어야 할 수 있습니다.","Bluetooth keyboards, mice and headphones are disconnected. You may need another keyboard or mouse to turn it on again.")) else { return "" }
             set(on ? 0 : 1)
             return on ? t("Bluetooth를 껐습니다","Bluetooth is off") : t("Bluetooth를 켰습니다","Bluetooth is on")
         }
@@ -113,10 +115,10 @@ enum Control: String, CaseIterable {
 
     /// Kept, since the question goes away with it.
     private static var asking: CBCentralManager?
-    private static func agreed() -> Bool {
+    private static func agreed(_ question: String, _ more: String) -> Bool {
         let alert = NSAlert()
-        alert.messageText = t("Bluetooth를 끌까요?","Turn Bluetooth off?")
-        alert.informativeText = t("Bluetooth 키보드, 마우스, 이어폰의 연결이 끊깁니다. 다시 켜려면 다른 키보드나 마우스가 있어야 할 수 있습니다.","Bluetooth keyboards, mice and headphones are disconnected. You may need another keyboard or mouse to turn it on again.")
+        alert.messageText = question
+        alert.informativeText = more
         alert.offer(t("끄기","Turn Off"))
         NSApp.activate()
         return alert.runModal() == .alertFirstButtonReturn

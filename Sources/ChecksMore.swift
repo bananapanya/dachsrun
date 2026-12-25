@@ -93,10 +93,38 @@ extension Checks {
             check(run("notes.txt").contains("#!/bin/bash"),"what is missing in a text that is no script")
             let from = Date()
             check(!run("loud.sh").isEmpty && Date().timeIntervalSince(from) < 4,"a script that writes a lot does not get stuck")
+            try put("behind.sh","#!/bin/bash\necho started\nsleep 6 &\n")
+            let left = Date()
+            check(run("behind.sh") == "started" && Date().timeIntervalSince(left) < 3,"what a script leaves running is not waited for")
             check(Tool.run("/bin/sleep",["5"],within:0.2) == nil && Tool.run("/no/such/tool",[]) == nil,"a tool that takes too long is stopped")
         }
         let made = Shortcuts.parse("물 마시기 (0D9B7C52-6A0F-4D8C-9B53-6F0C2A1D9E11)\nA (b) (1D9B7C52-6A0F-4D8C-9B53-6F0C2A1D9E11)\n이상한 줄\n(2D9B7C52-6A0F-4D8C-9B53-6F0C2A1D9E11)\n")
         check(made.map(\.name) == ["물 마시기","A (b)"] && made[0].id == "0D9B7C52-6A0F-4D8C-9B53-6F0C2A1D9E11","shortcuts as their tool lists them")
+    }
+
+    static func zones() {
+        let seoul = TimeZone(identifier:"Asia/Seoul")!, now = Date(timeIntervalSince1970:1_798_156_800)
+        func said(_ typed: String) -> String { Zones.entry(typed,now:now,zone:seoul).map { $0.title + " | " + $0.detail } ?? "nothing" }
+        // 25 December 2026, 9 in the morning in Seoul.
+        for (typed,wanted) in [("뉴욕 시간","오후 7:00 | 뉴욕 · 12월 24일 목요일 · 14시간 느림"),("뉴욕 지금 몇 시","오후 7:00 | 뉴욕 · 12월 24일 목요일 · 14시간 느림"),("sbdyr tlrks","오후 7:00 | 뉴욕 · 12월 24일 목요일 · 14시간 느림"),
+                               ("time in new york","오후 7:00 | 뉴욕 · 12월 24일 목요일 · 14시간 느림"),("tokyo time","오전 9:00 | 도쿄 · 12월 25일 금요일 · 시차 없음"),("인도 시각","오전 5:30 | 인도 · 12월 25일 금요일 · 3시간 30분 느림"),
+                               ("샌프란시스코 시간","오후 4:00 | 샌프란시스코 · 12월 24일 목요일 · 17시간 느림"),("시드니 시간","오전 11:00 | 시드니 · 12월 25일 금요일 · 2시간 빠름"),("utc 시간","오전 12:00 | 협정 세계시 · 12월 25일 금요일 · 9시간 느림"),
+                               ("뉴욕 오후 3시","12월 25일 금요일 오전 5:00 | 뉴욕 오후 3:00일 때 이곳 시각"),("런던 15:30","12월 26일 토요일 오전 12:30 | 런던 오후 3:30일 때 이곳 시각"),("3pm new york","12월 25일 금요일 오전 5:00 | 뉴욕 오후 3:00일 때 이곳 시각"),
+                               ("오전 9시 반 파리","12월 25일 금요일 오후 5:30 | 파리 오전 9:30일 때 이곳 시각"),("미국 서부 밤 12시","12월 24일 목요일 오후 5:00 | 미국 서부 오전 12:00일 때 이곳 시각")] {
+            check(said(typed) == wanted,"\(typed): \(said(typed))")
+        }
+        for typed in ["뉴욕","시간","3 시간","screen time","3시간 뒤","time","time in","뉴욕 25시","뉴욕 13pm","뉴욕 3","파리 바게트","오후 3시","회의 오후 3시","new york 12:75","1시간 30분"] { check(said(typed) == "nothing","\(typed) is no time elsewhere: \(said(typed))") }
+        for (text,hour,minute) in [("오전 12시",0,0),("오후 12시",12,0),("낮 12시",12,0),("밤 12시",0,0),("밤 11시",23,0),("새벽 2시",2,0),("저녁 7시 5분",19,5),("15시",15,0),("12am",0,0),("12:30 pm",12,30),("0:05",0,5)] {
+            check(Zones.clock(text).map { $0 == (hour,minute) } == true,"\(text) is \(hour):\(minute), not \(String(describing:Zones.clock(text)))")
+        }
+        // The hour that is skipped when summer time begins, and the difference on the day itself.
+        let spring = Date(timeIntervalSince1970:1_773_550_800)
+        check(Zones.entry("뉴욕 오후 3시",now:spring,zone:seoul) != nil && Zones.apart(TimeZone(identifier:"America/New_York")!,seoul,spring) == "13시간 느림" && Zones.apart(TimeZone(identifier:"Asia/Kathmandu")!,seoul,now) == "3시간 15분 느림","summer time")
+        let model = Demo.model()
+        model.search("뉴욕 시간")
+        check(model.shown.first?.id == "sum" && model.shown.first.map { if case .copy = $0.action { return true } else { return false } } == true && model.shown.contains { $0.kind == .web },"it is copied like a sum, and can still be looked for on the web")
+        let from = Date(); _ = Zones.entry("도쿄 시간"); for index in 0..<200 { _ = Zones.entry("닥스 \(index)시") }
+        check(Date().timeIntervalSince(from) < 0.2,"quick enough to be asked for with every letter")
     }
 
     static func work() {
@@ -177,6 +205,36 @@ extension Checks {
             try Data("half a fi".utf8).write(to:file); one.look(); RunLoop.main.run(until:Date()+0.2)
             check(back.count == 1,"a broken file changes nothing")
         }
+        // A folder that cannot be written to for a while, as when a disk was taken out.
+        room { folder in
+            let far = folder.appendingPathComponent("far"), away = folder.appendingPathComponent("away"), files = FileManager.default
+            try files.createDirectory(at:far,withIntermediateDirectories:true)
+            let one = Sync(Demo.store()), file = far.appendingPathComponent(Backup.name)
+            var back = [Preferences]()
+            one.came = { back.append($0) }; one.folder = far
+            one.changed(prefs,after:0); wait { files.fileExists(atPath:file.path) }; RunLoop.main.run(until:Date()+0.1)
+            var newer = prefs; newer.rows = 9
+            try files.moveItem(at:far,to:away)
+            one.changed(newer,after:0); RunLoop.main.run(until:Date()+0.2)
+            try files.moveItem(at:away,to:far)
+            check(Backup.read(try Data(contentsOf:file)) == prefs,"nothing was written while it was away")
+            one.look(); wait { (try? Data(contentsOf:file)).flatMap(Backup.read) == newer }
+            check(try back.isEmpty && Backup.read(Data(contentsOf:file)) == newer,"a change that could not be written is not undone, and is written later")
+            RunLoop.main.run(until:Date()+0.1)
+            // What is still waiting when the app is closed.
+            newer.rows = 6; one.changed(newer,after:60); one.settle()
+            check(Backup.read(try Data(contentsOf:file)) == newer,"nothing is lost when the app closes")
+            // From a newer version.
+            var book = try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as! [String:Any], inner = book["preferences"] as! [String:Any]
+            (inner["future"],inner["rows"],book["version"]) = ("kept",7,"9.0.0"); book["preferences"] = inner
+            let theirs = try JSONSerialization.data(withJSONObject:book)
+            try theirs.write(to:file); one.look(); wait { !back.isEmpty }
+            check(back.map(\.rows) == [7],"settings of a newer version are taken over")
+            one.changed(back[0],after:0); RunLoop.main.run(until:Date()+0.2)
+            check(try Data(contentsOf:file) == theirs,"and its file is left as it is")
+            newer = back[0]; newer.rows = 8; one.changed(newer,after:0); wait { (try? Data(contentsOf:file)).flatMap(Backup.read)?.rows == 8 }
+            check(((try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as! [String:Any])["preferences"] as! [String:Any])["future"] as? String == "kept","what only it knows stays in the file")
+        }
         room { folder in
             let store = Demo.store()
             check(!Log.fresh(store,folder),"no report yet")
@@ -214,6 +272,11 @@ extension Checks {
         for (typed,title,detail) in [("tomorrow","Saturday, December 26, 2026","1 day left"),("100 days ago","Wednesday, September 16, 2026","100 days ago"),("in 2 weeks","Friday, January 8, 2027","14 days left"),("3 months from now","Thursday, March 25, 2027","90 days left"),
                                      ("2026-12-25 ~ 2027-01-08","14 days","2 weeks · 15 with the first day")] {
             let one = Dates.entry(typed,now:now,zone:zone)
+            check(one?.title == title && one?.detail == detail,"\(typed): \(one?.title ?? "nothing"), \(one?.detail ?? "")")
+        }
+        for (typed,title,detail) in [("time in new york","7:00 PM","New York · Thursday, December 24 · 14 h behind"),("뉴욕 시간","7:00 PM","New York · Thursday, December 24 · 14 h behind"),("mumbai time","5:30 AM","Mumbai · Friday, December 25 · 3 h 30 min behind"),
+                                     ("3pm london","Saturday, December 26 12:00 AM","Here, when it is 3:00 PM in London"),("uk time","12:00 AM","UK · Friday, December 25 · 9 h behind")] {
+            let one = Zones.entry(typed,now:now,zone:zone)
             check(one?.title == title && one?.detail == detail,"\(typed): \(one?.title ?? "nothing"), \(one?.detail ?? "")")
         }
         check(Dates.entry("in 3",now:now) == nil && Dates.entry("day",now:now) == nil && Dates.entry("safari ago",now:now) == nil,"other words are no dates")

@@ -253,13 +253,18 @@ enum Reach {
         return frame
     }
     /// Lays a window where it was asked to go. Nil when it is there, or the reason it is not.
+    private static var origins = Origins()
     static func lay(_ node: AXUIElement?, _ snap: Snap) -> String? {
         guard control else { askControl(); return t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings") }
         guard let node, let now = frame(node) else { return t("옮길 창이 없습니다","There is no window to move") }
         guard !flag(node,"AXFullScreen") else { return t("전체 화면은 옮길 수 없습니다","Full screen windows cannot be moved") }
         let areas = NSScreen.screens.map(usable)
-        guard let wanted = snap.frame(now,areas) else { return t("모니터가 하나뿐입니다","There is only one display") }
+        var id: CGWindowID = 0
+        let known = number?(node,&id) == .success
+        if snap == .back, !known || origins.first(id) == nil { return t("되돌릴 자리가 없습니다. 창 배치로 옮긴 창만 되돌립니다","There is nowhere to put it back. Only windows placed by DachsRun can be") }
+        guard let wanted = snap == .back ? origins.first(id).map({ Origins.seen($0,areas) }) : snap.frame(now,areas) else { return t("모니터가 하나뿐입니다","There is only one display") }
         guard put(node,wanted), let new = frame(node) else { return t("이 창은 옮길 수 없습니다","This window cannot be moved") }
+        if known { if snap == .back { origins.forget(id) } else { origins.note(id,from:now,to:new) } }
         // An app may hold on to a least size, but the window has to be where it was sent.
         return abs(new.minX-wanted.minX) <= max(20,new.width-wanted.width+2) && abs(new.minY-wanted.minY) <= max(20,new.height-wanted.height+2) ? nil : t("이 창은 옮길 수 없습니다","This window cannot be moved")
     }
@@ -347,9 +352,29 @@ enum Reach {
     }
 }
 
+/// Where windows lay before they were given a place, for as long as the app runs.
+struct Origins {
+    private var kept = [CGWindowID:(first: CGRect, last: CGRect)](), order = [CGWindowID]()
+    static let most = 200
+    func first(_ id: CGWindowID) -> CGRect? { kept[id]?.first }
+    /// From one place to the next the first one counts. A window that was moved by hand since then begins anew.
+    mutating func note(_ id: CGWindowID, from: CGRect, to: CGRect) {
+        let same = kept[id].map { abs($0.last.minX-from.minX) < 3 && abs($0.last.minY-from.minY) < 3 && abs($0.last.width-from.width) < 3 && abs($0.last.height-from.height) < 3 } ?? false
+        kept[id] = (same ? kept[id]!.first : from,to)
+        order.removeAll { $0 == id }
+        order.append(id)
+        if order.count > Self.most { kept[order.removeFirst()] = nil }
+    }
+    mutating func forget(_ id: CGWindowID) { kept[id] = nil; order.removeAll { $0 == id } }
+    /// The display it lay on may be gone.
+    static func seen(_ frame: CGRect, _ displays: [CGRect]) -> CGRect {
+        displays.contains { let both = $0.intersection(frame); return both.width >= 80 && both.height >= 40 } ? frame : Snap.middle.frame(frame,displays) ?? frame
+    }
+}
+
 /// A place for a window on its display.
 enum Snap: String, CaseIterable {
-    case left, right, top, bottom, full, middle, next
+    case left, right, top, bottom, full, middle, next, topLeft, topRight, bottomLeft, bottomRight, firstThird, middleThird, lastThird, firstTwo, lastTwo, back
     private var words: (String,String,[String]) {
         switch self {
         case .left: return (t("왼쪽 절반으로","Left Half"),"rectangle.lefthalf.filled",["왼쪽 절반으로","왼쪽으로 창 옮기기","Left Half"])
@@ -359,6 +384,16 @@ enum Snap: String, CaseIterable {
         case .full: return (t("화면에 꽉 차게","Fill Screen"),"rectangle.fill",["화면에 꽉 차게","최대화","크게 창 키우기","Maximize"])
         case .middle: return (t("화면 가운데로","Center on Screen"),"rectangle.center.inset.filled",["화면 가운데로","가운데로 창 옮기기","Center"])
         case .next: return (t("다음 모니터로","Next Display"),"display.2",["다음 모니터로","다른 모니터로 창 옮기기","Next Display"])
+        case .topLeft: return (t("왼쪽 위 4분의 1로","Top Left Quarter"),"rectangle.inset.topleft.filled",["왼쪽 위 4분의 1로","왼쪽 위 1/4","좌상단","Top Left Quarter"])
+        case .topRight: return (t("오른쪽 위 4분의 1로","Top Right Quarter"),"rectangle.inset.topright.filled",["오른쪽 위 4분의 1로","오른쪽 위 1/4","우상단","Top Right Quarter"])
+        case .bottomLeft: return (t("왼쪽 아래 4분의 1로","Bottom Left Quarter"),"rectangle.inset.bottomleft.filled",["왼쪽 아래 4분의 1로","왼쪽 아래 1/4","좌하단","Bottom Left Quarter"])
+        case .bottomRight: return (t("오른쪽 아래 4분의 1로","Bottom Right Quarter"),"rectangle.inset.bottomright.filled",["오른쪽 아래 4분의 1로","오른쪽 아래 1/4","우하단","Bottom Right Quarter"])
+        case .firstThird: return (t("왼쪽 3분의 1로","Left Third"),"rectangle.leftthird.inset.filled",["왼쪽 3분의 1로","왼쪽 1/3","Left Third"])
+        case .middleThird: return (t("가운데 3분의 1로","Center Third"),"rectangle.split.3x1",["가운데 3분의 1로","가운데 1/3","Center Third"])
+        case .lastThird: return (t("오른쪽 3분의 1로","Right Third"),"rectangle.rightthird.inset.filled",["오른쪽 3분의 1로","오른쪽 1/3","Right Third"])
+        case .firstTwo: return (t("왼쪽 3분의 2로","Left Two Thirds"),"rectangle.lefthalf.inset.filled",["왼쪽 3분의 2로","왼쪽 2/3","Left Two Thirds"])
+        case .lastTwo: return (t("오른쪽 3분의 2로","Right Two Thirds"),"rectangle.righthalf.inset.filled",["오른쪽 3분의 2로","오른쪽 2/3","Right Two Thirds"])
+        case .back: return (t("원래 자리로","Put Back"),"arrow.uturn.backward",["원래 자리로","창 되돌리기","원래 크기로","Put Back","Restore Window"])
         }
     }
     var symbol: String { words.1 }
@@ -372,6 +407,11 @@ enum Snap: String, CaseIterable {
         func far(_ area: CGRect) -> CGFloat { hypot(area.midX-window.midX,area.midY-window.midY) }
         guard let here = displays.indices.max(by:{ (shared(displays[$0]),-far(displays[$0])) < (shared(displays[$1]),-far(displays[$1])) }) else { return nil }
         let area = displays[here], half = CGSize(width:(area.width/2).rounded(.down),height:(area.height/2).rounded(.down))
+        /// From one line of a grid to another. Neighbours share a line, so that no gap is left.
+        func part(_ x: ClosedRange<CGFloat>, _ y: ClosedRange<CGFloat> = 0...1) -> CGRect {
+            let left = (area.width*x.lowerBound).rounded(.down), right = (area.width*x.upperBound).rounded(.down), top = (area.height*y.lowerBound).rounded(.down), bottom = (area.height*y.upperBound).rounded(.down)
+            return CGRect(x:area.minX+left,y:area.minY+top,width:right-left,height:bottom-top)
+        }
         switch self {
         case .left: return CGRect(x:area.minX,y:area.minY,width:half.width,height:area.height)
         case .right: return CGRect(x:area.minX+half.width,y:area.minY,width:area.width-half.width,height:area.height)
@@ -381,6 +421,17 @@ enum Snap: String, CaseIterable {
         case .middle:
             let size = CGSize(width:min(window.width,area.width),height:min(window.height,area.height))
             return CGRect(x:(area.midX-size.width/2).rounded(),y:(area.midY-size.height/2).rounded(),width:size.width,height:size.height)
+        case .topLeft: return part(0...0.5,0...0.5)
+        case .topRight: return part(0.5...1,0...0.5)
+        case .bottomLeft: return part(0...0.5,0.5...1)
+        case .bottomRight: return part(0.5...1,0.5...1)
+        case .firstThird: return part(0...1/3)
+        case .middleThird: return part(1/3...2/3)
+        case .lastThird: return part(2/3...1)
+        case .firstTwo: return part(0...2/3)
+        case .lastTwo: return part(1/3...1)
+        // Known only to the window itself.
+        case .back: return nil
         case .next: return displays.count > 1 ? Reach.fit(window,from:area,to:displays[(here+1)%displays.count]) : nil
         }
     }

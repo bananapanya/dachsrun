@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("english",english),("mac",mac),("look",look),("reach",reach)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("english",english),("mac",mac),("look",look),("reach",reach)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look","reach","english"]
     static func run(_ name: String?) {
@@ -437,6 +437,7 @@ enum Checks {
         for path in ["/Documents/a.txt","/Library/Mobile Documents/com~apple~CloudDocs/a.txt","/Desktop","/dev/app.js"] { check(Files.keeps(home+path,home:home),"\(path) is kept") }
         for path in ["/Library/Caches/a","/.ssh/config","/Applications/A.app","/dev/A.app/Contents/Info.plist","/dev/node_modules/a/b.js","x/a.txt",""] { check(!Files.keeps(home+path,home:home),"\(path) is left out") }
         check(!Files.keeps("/Users/other/a.txt",home:home),"only the home folder")
+        check(Files.used("a == 1 || b == 2") == "(a == 1 || b == 2) && kMDItemLastUsedDate > $time.iso(2001-01-02T00:00:00Z)" && MDQueryCreate(kCFAllocatorDefault,Files.used(Files.predicate("보고서")!) as CFString,nil,nil) != nil,"what was opened before is looked for on its own")
         check(Files.place(home+"/Documents/기획/a.txt",home:home) == "~/Documents/기획" && Files.place(home+"/a.txt",home:home) == "~"
               && Files.place(home+"/Library/Mobile Documents/com~apple~CloudDocs/여행/a.txt",home:home) == "iCloud Drive/여행","folders as they are read")
         let model = Demo.model()
@@ -644,6 +645,9 @@ enum Checks {
         model.show(); check(model.chosen?.id == seen && shows(),"the picture of the first row is there when the list opens")
         model.rest(); check(model.picture == nil,"it is let go of when the list closes")
         model.show(); check(model.chosen?.id == seen && shows(),"and is back when it opens again")
+        model.search("없는 말"); model.rest()
+        check(model.text.isEmpty && model.shown.count == model.count,"a closed list looks for nothing")
+        model.show(); check(model.chosen?.id == seen && shows(),"and begins at the top again")
         var quick = made("열기 직전에 복사"); quick.clip.used = Date()
         model.rest(); model.show(); model.take(quick)
         check(model.chosen?.text == "열기 직전에 복사","what was copied just before the list opened is chosen, though it comes in after")
@@ -879,8 +883,24 @@ enum Checks {
         check(Snap.middle.frame(CGRect(x:0,y:0,width:401,height:2000),[one]) == CGRect(x:300,y:30,width:401,height:800),"the middle, made smaller only when it has to be")
         check(Snap.next.frame(window,[one]) == nil && Snap.next.frame(window,[one,two]).map(two.contains) == true && Snap.next.frame(CGRect(x:1200,y:100,width:400,height:300),[one,two]).map(one.contains) == true,"the next display, and back")
         check(Snap.full.frame(CGRect(x:900,y:100,width:900,height:300),[one,two]) == two && Snap.full.frame(CGRect(x:-5000,y:0,width:10,height:10),[one,two]) == one && Snap.full.frame(window,[]) == nil,"on the display it is on for the most part")
+        func cut(_ snap: Snap) -> CGRect { snap.frame(window,[one]) ?? .zero }
+        check(cut(.topLeft) == CGRect(x:0,y:30,width:500,height:400) && cut(.topRight) == CGRect(x:500,y:30,width:501,height:400) && cut(.bottomLeft) == CGRect(x:0,y:430,width:500,height:400) && cut(.bottomRight) == CGRect(x:500,y:430,width:501,height:400),"quarters meet as well")
+        check(cut(.firstThird) == CGRect(x:0,y:30,width:333,height:800) && cut(.middleThird) == CGRect(x:333,y:30,width:334,height:800) && cut(.lastThird) == CGRect(x:667,y:30,width:334,height:800)
+              && cut(.firstTwo) == cut(.firstThird).union(cut(.middleThird)) && cut(.lastTwo) == cut(.middleThird).union(cut(.lastThird)),"and thirds: \(cut(.firstThird)) \(cut(.middleThird)) \(cut(.lastThird))")
+        // Back to where a window was first.
+        var origins = Origins()
+        let was = CGRect(x:120,y:90,width:640,height:480)
+        origins.note(5,from:was,to:cut(.left)); origins.note(5,from:cut(.left).offsetBy(dx:1,dy:0),to:cut(.full))
+        check(origins.first(5) == was && origins.first(6) == nil,"from one place to the next the first one is kept")
+        origins.note(5,from:CGRect(x:300,y:300,width:640,height:480),to:cut(.right))
+        check(origins.first(5) == CGRect(x:300,y:300,width:640,height:480),"a window moved by hand since then begins anew")
+        origins.forget(5); check(origins.first(5) == nil,"and once it is back there is nothing to go back to")
+        for id in 0..<CGWindowID(Origins.most+5) { origins.note(id,from:was,to:one) }
+        check(origins.first(4) == nil && origins.first(5) == was && origins.first(CGWindowID(Origins.most+4)) == was,"not without end")
+        check(Origins.seen(was,[one]) == was && one.contains(Origins.seen(CGRect(x:5000,y:90,width:640,height:480),[one])),"on a display that is still there")
         let fresh = Demo.model()
-        for (typed,wanted) in [("왼쪽 절반",Snap.left),("오른쪽 절반",.right),("최대화",.full),("maximize",.full),("가운데로",.middle),("다음 모니터",.next),("left half",.left)] {
+        for (typed,wanted) in [("왼쪽 절반",Snap.left),("오른쪽 절반",.right),("최대화",.full),("maximize",.full),("가운데로",.middle),("다음 모니터",.next),("left half",.left),("왼쪽",.left),("오른쪽",.right),("왼쪽 위",.topLeft),("오른쪽 위",.topRight),("왼쪽 아래",.bottomLeft),("오른쪽 아래",.bottomRight),("좌상단",.topLeft),("오른쪽 1/3",.lastThird),("왼쪽 2/3",.firstTwo),("dhlsWhr 1/3",.firstThird),("우하단",.bottomRight),("왼쪽 1/3",.firstThird),("가운데 1/3",.middleThird),("오른쪽 3분의 2",.lastTwo),
+                               ("left third",.firstThird),("top right quarter",.topRight),("원래 자리로",.back),("창 되돌리기",.back),("원래 크기로",.back),("put back",.back)] {
             fresh.search(typed); check(fresh.shown.first?.action == .snap(wanted),"\(typed) finds \(wanted), not \(fresh.shown.first?.title ?? "nothing")")
         }
         check(first("창",fresh) == "열린 창 보기" && first("모니터",fresh) == "디스플레이","what was found before is still found")
@@ -974,11 +994,16 @@ enum Checks {
             must(until(2) { front(behind) },"and one from behind another window of the same app")
         }
         must(Reach.focus(docked) && until { front(docked) && own().first?.state == .shown },"the one in the Dock comes out")
-        for snap in [Snap.left,.right,.full,.middle] {
+        for snap in [Snap.left,.right,.topRight,.lastThird,.full,.middle] {
             RunLoop.main.run(until:Date()+0.3)
             let problem = Reach.lay(Reach.current(),snap)
             must(problem == nil,"\(snap): \(problem ?? "")")
         }
+        // The first place it had before all of these, which is where it was opened.
+        RunLoop.main.run(until:Date()+0.3)
+        let problem = Reach.lay(Reach.current(),.back)
+        must(problem == nil && until { own().first { $0.id == docked.id }.map { abs($0.bounds.minX-docked.bounds.minX) < 3 && abs($0.bounds.minY-docked.bounds.minY) < 3 && abs($0.bounds.width-docked.bounds.width) < 3 } == true },"back where it was: \(problem ?? "") \(docked.bounds) \(own().first { $0.id == docked.id }?.bounds ?? .zero)")
+        must(Reach.lay(Reach.current(),.back) != nil,"only once")
         must(Reach.titles([docked.pid]).count == 3,"names from the app itself")
         must(Reach.close(docked) && until { own().count == 2 && !own().contains { $0.id == docked.id } },"a closed window is gone from the list, though the app keeps it")
         NSRunningApplication(processIdentifier:docked.pid)?.hide()

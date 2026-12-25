@@ -55,18 +55,25 @@ enum Files {
         return Entry(id:"file:"+path,kind:.file,title:name,detail:place(path,home:home),icon:.file(path),action:.file(URL(fileURLWithPath:path)),
                      fields:(name == file ? [name] : [name,file]).map(Field.init))
     }
-    /// The best first: a name that fits well, then what was opened lately. Spotlight hands over the first it finds, in no order.
-    static func find(_ text: String, drives: Bool = false, most: Int = 8, among limit: Int = 300, now: Date = Date()) -> [Entry] {
-        guard let predicate = predicate(text), let search = MDQueryCreate(kCFAllocatorDefault,predicate as CFString,nil,nil) else { return [] }
+    /// The same search among what was opened here before. Of a name such as index there are more files than are read, nearly all of them parts of some program.
+    static func used(_ predicate: String) -> String { "(\(predicate)) && kMDItemLastUsedDate > $time.iso(2001-01-02T00:00:00Z)" }
+    private static func hits(_ predicate: String, _ drives: Bool, _ limit: Int) -> [MDItem] {
+        guard let search = MDQueryCreate(kCFAllocatorDefault,predicate as CFString,nil,nil) else { return [] }
         MDQuerySetSearchScope(search,(drives ? [kMDQueryScopeHome,"/Volumes" as CFString] : [kMDQueryScopeHome]) as CFArray,0)
         MDQuerySetMaxCount(search,limit)
         guard MDQueryExecute(search,CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
+        return (0..<MDQueryGetResultCount(search)).compactMap { MDQueryGetResultAtIndex(search,$0).map { Unmanaged<MDItem>.fromOpaque($0).takeUnretainedValue() } }
+    }
+    /// The best first: a name that fits well, then what was opened lately. Spotlight hands over the first it finds, in no order.
+    static func find(_ text: String, drives: Bool = false, most: Int = 8, among limit: Int = 300, now: Date = Date()) -> [Entry] {
+        guard let predicate = predicate(text) else { return [] }
+        var items = hits(predicate,drives,limit)
+        // There are more than were read. The second search takes as long again, so it is left out when the first one was enough.
+        if items.count >= limit { items = hits(used(predicate),drives,limit) + items }
         let home = NSHomeDirectory(), query = Query(text)
-        var found = [(Entry,Double)]()
-        for index in 0..<MDQueryGetResultCount(search) {
-            guard let raw = MDQueryGetResultAtIndex(search,index) else { continue }
-            let item = Unmanaged<MDItem>.fromOpaque(raw).takeUnretainedValue()
-            guard let path = MDItemCopyAttribute(item,kMDItemPath) as? String, keeps(path,home:home,drives:drives) else { continue }
+        var found = [(Entry,Double)](), seen = Set<String>()
+        for item in items {
+            guard let path = MDItemCopyAttribute(item,kMDItemPath) as? String, keeps(path,home:home,drives:drives), seen.insert(path).inserted else { continue }
             let entry = entry(path,name:MDItemCopyAttribute(item,kMDItemDisplayName) as? String ?? (path as NSString).lastPathComponent,home:home)
             let used = (MDItemCopyAttribute(item,kMDItemLastUsedDate) ?? MDItemCopyAttribute(item,kMDItemContentModificationDate)) as? Date
             let fresh = used.map { 20*pow(0.5,max(0,now.timeIntervalSince($0))/(30*86400)) } ?? 0

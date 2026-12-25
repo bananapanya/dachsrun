@@ -129,6 +129,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updateDot: UpdateDot?
     private var idle: Timer?
     private var carrying = false
+    /// Scripts and files that are still being worked on.
+    private var jobs = 0
 
     static func main() {
         let app = NSApplication.shared, delegate = DachsRun()
@@ -270,6 +272,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard model != nil else { return }
         // What was just copied is on disk before the app is gone.
         clips.history.settle()
+        sync.settle()
         model.updater.installOnQuit()
     }
     // The quick look asks whoever is in front for the file to show.
@@ -342,7 +345,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // Some of them go on in the search.
         if case .type(let start) = entry.action { show(); model.search(start); return }
-        hide()
+        // Whatever is open here has the keys, and would be pasted into.
+        hide(); hideClips(); hideWindows()
         act(entry,.open)
     }
     private func install(_ key: Shortcut, _ hotkey: Hotkey, _ name: String) -> String {
@@ -367,9 +371,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 NSWorkspace.shared.open([url],withApplicationAt:app,configuration:NSWorkspace.OpenConfiguration()) { [weak self] _,problem in
                     if let problem { DispatchQueue.main.async { self?.toast(t("열지 못했습니다 · ","Could not be opened · ") + problem.localizedDescription) } }
                 }
-            case (.rename,let url?): if let name = FileWork.askName(url) { work { let new = try FileWork.rename(url,to:name).lastPathComponent; return t("이름을 ‘\(new)’\(Hangul.toward(new)) 바꿨습니다","Renamed to “\(new)”") } }
-            case (.move,let url?): if let folder = FileWork.askFolder(url) { work { _ = try FileWork.move(url,to:folder); return t("‘\(folder.lastPathComponent)’ 폴더로 옮겼습니다","Moved to “\(folder.lastPathComponent)”") } }
-            case (.trash,let url?): work { try FileManager.default.trashItem(at:url,resultingItemURL:nil); return t("‘\(entry.title)’ 휴지통에 넣었습니다","“\(entry.title)” is in the Trash") }
+            case (.rename,let url?): if let name = FileWork.askName(url) { work(t("이름을 바꾸는 중…","Renaming…")) { let new = try FileWork.rename(url,to:name).lastPathComponent; return t("이름을 ‘\(new)’\(Hangul.toward(new)) 바꿨습니다","Renamed to “\(new)”") } }
+            case (.move,let url?): if let folder = FileWork.askFolder(url) { work(t("‘\(url.lastPathComponent)’ 옮기는 중…","Moving “\(url.lastPathComponent)”…")) { _ = try FileWork.move(url,to:folder); return t("‘\(folder.lastPathComponent)’ 폴더로 옮겼습니다","Moved to “\(folder.lastPathComponent)”") } }
+            case (.trash,let url?): work(t("휴지통에 넣는 중…","Moving to the Trash…")) { try FileManager.default.trashItem(at:url,resultingItemURL:nil); return t("‘\(entry.title)’ 휴지통에 넣었습니다","“\(entry.title)” is in the Trash") }
             case (.quit,let url?):
                 let open = Self.running(url)
                 // The app may still ask about what is not saved, and stay.
@@ -414,8 +418,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .paste(let text): paste(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text)
         // The search goes on with it and never comes here.
         case .type: break
-        case .script(let url,let rest): Scripts.run(url,rest,entry.title) { [weak self] in self?.toast($0) }
-        case .shortcut(let id): Shortcuts.run(id,entry.title) { [weak self] in self?.toast($0) }
+        case .script(let url,let rest): follow(t("‘\(entry.title)’ 실행 중…","“\(entry.title)” is running…")) { Scripts.run(url,rest,entry.title,$0) }
+        case .shortcut(let id): follow(t("‘\(entry.title)’ 실행 중…","“\(entry.title)” is running…")) { Shortcuts.run(id,entry.title,$0) }
         case .scripts: openScripts()
         case .welcome: showWelcome()
         case .report: report()
@@ -423,9 +427,22 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .look(let look): model.prefs.look = look; toast(t("밝기를 ‘\(look.name)’\(Hangul.toward(look.name)) 바꿨습니다","Appearance changed to “\(look.name)”"))
         }
     }
-    /// Does something to a file and says how it went.
-    private func work(_ job: () throws -> String) {
-        do { toast(try job()) } catch { toast(t("하지 못했습니다 · ","That did not work · ") + error.localizedDescription) }
+    /// Starts something that answers when it is done, and says so when that takes a while.
+    private func follow(_ waits: String, _ start: (@escaping (String) -> Void) -> Void) {
+        var over = false
+        jobs += 1
+        start { [weak self] text in over = true; self?.jobs -= 1; self?.toast(text) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak self] in if !over { self?.toast(waits) } }
+    }
+    /// Does something to a file and says how it went. One that goes to another disk is copied there, which may take minutes.
+    private func work(_ waits: String, _ job: @escaping () throws -> String) {
+        follow(waits) { done in
+            DispatchQueue.global(qos:.userInitiated).async {
+                let text: String
+                do { text = try job() } catch { text = t("하지 못했습니다 · ","That did not work · ") + error.localizedDescription }
+                DispatchQueue.main.async { done(text) }
+            }
+        }
     }
     /// Into the app that was in use, or onto the clipboard when that is not allowed.
     private func paste(_ text: String) {
@@ -665,9 +682,11 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let folder else { return }
         if Sync.holds(folder) { sync.look() } else { sync.changed(model.prefs,after:0) }
     }
+    /// Long enough to be read. Some of these say what to do.
+    static func lasts(_ text: String) -> Double { min(8,max(2.2,1+Double(text.count)/(Hangul.has(text) ? 13 : 22))) }
     private func toast(_ text: String) {
         toastPanel?.orderOut(nil)
-        let label = Text(text).font(Theme.font(13)).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal,16).padding(.vertical,10)
+        let label = Text(text).font(Theme.font(13)).lineLimit(3).multilineTextAlignment(.center).padding(.horizontal,16).padding(.vertical,10)
             .sheet(10)
         let size = NSHostingController(rootView:label).sizeThatFits(in:CGSize(width:492,height:200))
         let hud = NSPanel(contentRect:CGRect(x:0,y:0,width:size.width.rounded(.up),height:size.height.rounded(.up)),
@@ -686,7 +705,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hud.orderFrontRegardless()
         NSAccessibility.post(element:NSApp as Any,notification:.announcementRequested,userInfo:[.announcement:text,.priority:NSAccessibilityPriorityLevel.medium.rawValue])
         toastPanel = hud
-        DispatchQueue.main.asyncAfter(deadline:.now()+2.2) { hud.orderOut(nil) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+Self.lasts(text)) { hud.orderOut(nil) }
     }
 
     // MARK: - Menu bar
@@ -784,8 +803,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         idle = nil
         guard waiting else { return }
         let timer = Timer(timeInterval:30,repeats:true) { [weak self] _ in
-            guard let self, self.model.updater.waitingForIdle, !self.panel.isVisible, !self.spread.isVisible, !self.clipPanel.isVisible, self.settings?.isVisible != true,
-                  Self.idleTime() >= 300 else { return }
+            // A question that still waits for its answer, or a script at work, would be cut short.
+            guard let self, self.model.updater.waitingForIdle, !self.panel.isVisible, !self.spread.isVisible, !self.clipPanel.isVisible, self.settings?.isVisible != true, self.welcome?.isVisible != true,
+                  NSApp.modalWindow == nil, self.jobs == 0, !self.carrying, Self.idleTime() >= 300 else { return }
             self.model.updater.install()
         }
         timer.tolerance = 10

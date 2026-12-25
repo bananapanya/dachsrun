@@ -60,6 +60,8 @@ final class ClipModel: ObservableObject {
     /// Lets go of what only an open list needs.
     func rest() {
         opened = nil
+        // With a search left in it, every copy that comes in later would be looked for in all of the history.
+        if !text.isEmpty { text = ""; refresh() }
         fields = [:]
         picture = nil
     }

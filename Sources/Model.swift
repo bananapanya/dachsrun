@@ -264,6 +264,7 @@ final class RunModel: ObservableObject {
         // The name of a place that is searched, and what to look for there.
         var list = prefs.spots.compactMap { $0.entry(typed) } + Scripts.asked(typed,catalog) + [Control.volume(typed)].compactMap { $0 }
         if let day = Dates.entry(typed,now:now) { list.append(day) }
+        else if let hour = Zones.entry(typed,now:now) { list.append(hour) }
         else if let amount = Units.entry(typed) { list.append(amount) }
         else if let value = Calc.value(typed) {
             let korean = Calc.korean(value)
