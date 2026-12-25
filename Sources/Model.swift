@@ -2,7 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 
 final class RunModel: ObservableObject {
+    /// As many rows as are shown unless the settings say otherwise.
     static let most = 8
+    private var most: Int { prefs.rows }
     @Published private(set) var text = ""
     @Published private(set) var shown = [Entry]()
     @Published private(set) var query = Query("")
@@ -18,6 +20,8 @@ final class RunModel: ObservableObject {
     @Published private(set) var habits: Habits
     @Published var prefs: Preferences { didSet { if prefs != oldValue { prefs.save(store); changed(oldValue); refresh() } } }
     private(set) var catalog = [Entry]()
+    /// The browsers and assistants of this Mac, as they were last read.
+    @Published var outside = Outside()
     let updater = RunUpdater()
     private let store: UserDefaults
     private var scanned = Date.distantPast, scanning = false
@@ -31,6 +35,8 @@ final class RunModel: ObservableObject {
     /// Does to an entry what was asked.
     var act: (Entry,Act) -> Void = { _,_ in }
     var scan: () -> [Entry] = Catalog.scan
+    /// Reads which browsers and assistants are installed.
+    var look: () -> Outside = { Outside() }
     /// Looks for files and answers later, on the main thread.
     var find: (String,@escaping ([Entry]) -> Void) -> Void = { _,_ in }
     /// Whether the app at this place is open, and so can be quit.
@@ -73,13 +79,14 @@ final class RunModel: ObservableObject {
     func load(after age: Double = 60) {
         guard !scanning, Date().timeIntervalSince(scanned) > age else { return }
         scanning = true
-        let scan = scan
+        let scan = scan, look = look
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let found = scan()
+            let found = scan(), seen = look()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
                 self.scanned = Date()
+                if self.outside != seen { self.outside = seen }
                 self.use(found)
             }
         }
@@ -125,21 +132,37 @@ final class RunModel: ObservableObject {
         let link = Address.entry(typed)
         // Safari.app is an address in form, but it names an app here.
         if let link, near.isEmpty { list.append(link) }
+        // One place to look further and one to ask, or all of them when nothing here fits.
+        let engines = [prefs.engine] + (near.isEmpty && list.isEmpty && filed.isEmpty && link == nil ? Engine.allCases.filter { $0 != prefs.engine } : [])
+        let helpers = !prefs.asks ? [] : [prefs.assistant] + (engines.count > 1 ? Assistant.allCases.filter { $0 != prefs.assistant } : [])
+        let after = engines.map { $0.entry(typed) } + helpers.map { $0.entry(typed) }
         // While files are looked for, rows are kept free for them. The apps above stay where they are when the files come in.
-        list += near.prefix(seeks ? Self.most-3 : Self.most-1).map(\.0)
+        list += near.prefix(max(1,most-after.count-(seeks ? 2 : 0))).map(\.0)
         if let link, !near.isEmpty { list.append(link) }
         list += filed
-        // One place to look further, or all of them when nothing here fits.
-        let engines = [prefs.engine] + (list.isEmpty ? Engine.allCases.filter { $0 != prefs.engine } : [])
-        return Array(list.prefix(Self.most-engines.count)) + engines.map { $0.entry(typed) }
+        return Array((list.prefix(max(0,most-after.count)) + after).prefix(most))
     }
 
     // MARK: - Choosing
 
     var chosen: Entry? { shown.indices.contains(selected) ? shown[selected] : nil }
     func acts(_ entry: Entry) -> [Act] {
-        if case .app(let url) = entry.action { return entry.acts(running:running(url)) }
-        return entry.acts()
+        switch entry.action {
+        case .app(let url): return entry.acts(running:running(url))
+        // While private windows are the usual ones, the same key opens an ordinary one, whatever the browser.
+        case .open: return entry.acts(hides:outside.hides(prefs) || prefs.secret)
+        case .ask(let who,_): return entry.acts(hides:outside.hides(prefs) || prefs.secret,both:outside.helpers[who] != nil)
+        default: return entry.acts()
+        }
+    }
+    /// What an act is called on this row, as it would turn out now.
+    func name(_ act: Act, _ entry: Entry) -> String {
+        guard let errand = outside.errand(entry,act,prefs) else { return act == .open ? entry.verb : act.name }
+        let asked = entry.kind == .ask, verb = asked ? "묻기" : entry.verb
+        if asked, errand.flag == nil, outside.helpers.values.contains(errand.app) { return "앱에서 " + verb }
+        if prefs.secret != (act == .secret) { return "시크릿 창에서 " + verb }
+        if act == .secret { return "일반 창에서 " + verb }
+        return asked ? "웹에서 " + verb : verb
     }
     func step(_ delta: Int) {
         if let menu { picked = (picked+delta+menu.count)%menu.count; return }
@@ -224,10 +247,12 @@ final class RunModel: ObservableObject {
 
 /// The pages of the settings.
 enum Pane: String, CaseIterable {
-    case general, keys, clips, update
+    case general, look, web, keys, clips, update
     var name: String {
         switch self {
         case .general: return "일반"
+        case .look: return "모양"
+        case .web: return "웹과 AI"
         case .keys: return "단축키"
         case .clips: return "클립보드"
         case .update: return "업데이트"

@@ -101,6 +101,10 @@ struct LiveField: NSViewRepresentable {
         let back = !context.coordinator.enabled && context.environment.isEnabled && focused && editable
         context.coordinator.enabled = context.environment.isEnabled
         field.isEnabled = context.environment.isEnabled
+        if field.font?.pointSize != size {
+            field.font = .systemFont(ofSize:size)
+            field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:NSFont.systemFont(ofSize:size),.foregroundColor:NSColor.placeholderTextColor])
+        }
         if back { DispatchQueue.main.async { if field.currentEditor() == nil { field.window?.makeFirstResponder(field) } } }
         // Typing keeps both in step, so a difference means the text was cleared or shortened elsewhere.
         if field.stringValue != text {

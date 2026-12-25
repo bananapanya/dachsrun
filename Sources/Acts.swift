@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
 enum Act: String, CaseIterable {
-    case open, reveal, look, copy, path, quit, menu, settings
+    case open, reveal, look, copy, path, secret, other, quit, menu, settings
     static let editable = allCases.filter { $0 != .open }
 
     var name: String {
@@ -13,6 +13,8 @@ enum Act: String, CaseIterable {
         case .look: return "훑어보기"
         case .copy: return "복사"
         case .path: return "경로 복사"
+        case .secret: return "시크릿 창에서 열기"
+        case .other: return "앱과 웹 바꿔 열기"
         case .quit: return "앱 종료"
         case .menu: return "동작 메뉴"
         case .settings: return "설정"
@@ -25,6 +27,8 @@ enum Act: String, CaseIterable {
         case .look: return "eye"
         case .copy: return "doc.on.doc"
         case .path: return "link"
+        case .secret: return "eye.slash"
+        case .other: return "arrow.left.arrow.right"
         case .quit: return "xmark.circle"
         case .menu: return "ellipsis.circle"
         case .settings: return "gearshape"
@@ -38,6 +42,9 @@ enum Act: String, CaseIterable {
         case .look: return Shortcut(code:kVK_ANSI_Y,flags:cmdKey)
         case .copy: return Shortcut(code:kVK_ANSI_C,flags:cmdKey)
         case .path: return Shortcut(code:kVK_ANSI_C,flags:cmdKey | optionKey)
+        // Next to ⇧⌘N, which opens such a window in the browsers themselves.
+        case .secret: return Shortcut(code:kVK_Return,flags:cmdKey | shiftKey)
+        case .other: return Shortcut(code:kVK_Return,flags:cmdKey | optionKey)
         case .quit: return .off
         case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
         case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
@@ -58,6 +65,7 @@ extension Entry {
         switch action {
         case .copy: return "결과 복사"
         case .power, .update, .leave: return "실행"
+        case .ask: return "묻기"
         default: return kind == .web ? "검색" : "열기"
         }
     }
@@ -69,12 +77,13 @@ extension Entry {
         default: return nil
         }
     }
-    /// Every act that makes sense here, the one for ↩ first.
-    func acts(running: Bool = false) -> [Act] {
+    /// Every act that makes sense here, the one for ↩ first. A private window only where the browser has one, the other of app and web only where both are.
+    func acts(running: Bool = false, hides: Bool = false, both: Bool = false) -> [Act] {
         switch action {
         case .app: return [.open,.reveal,.copy,.path] + (running ? [.quit] : [])
         case .file: return [.open,.reveal,.look,.copy,.path]
-        case .open: return kind == .link ? [.open,.copy] : [.open]
+        case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link ? [.copy] : [])
+        case .ask: return [.open] + (both ? [.other] : []) + (hides ? [.secret] : [])
         default: return [.open]
         }
     }

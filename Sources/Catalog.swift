@@ -24,9 +24,9 @@ struct Field {
 }
 
 struct Entry: Identifiable {
-    enum Kind { case app, pane, sum, link, web, command, file }
+    enum Kind { case app, pane, sum, link, web, ask, command, file }
     enum Icon { case file(String), symbol(String) }
-    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), windows, clips, file(URL), power(Power), settings, update, leave }
+    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave }
     let id: String
     let kind: Kind
     let title: String

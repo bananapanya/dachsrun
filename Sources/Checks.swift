@@ -10,7 +10,7 @@ enum Checks {
         guard value else { print("FAIL: " + label); exit(1) }
         count += 1
     }
-    private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
+    private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
                                                      ("update",update),("typing",typing),("spread",spread),("mac",mac),("look",look)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look"]
@@ -36,9 +36,15 @@ enum Checks {
         check(Rank.score(Query("메모"),[Field("메모")])! > Rank.score(Query("메모"),[Field("스티커 메모")])!,"the whole name comes first")
         check(Field("Visual Studio Code").starts == [0,6,12] && Field("DachsRun").starts == [0,5] && Field("Wi-Fi").starts == [0,3],"where words begin")
         model.search("없는 말입니다")
-        check(model.shown.map(\.id) == ["web:google","web:naver","web:youtube"],"every engine when nothing fits")
+        check(model.shown.map(\.id) == ["web:google","web:naver","web:youtube","ask:chatgpt","ask:claude","ask:gemini"],"every engine and assistant when nothing fits")
         model.search("메모")
-        check(model.shown.count <= RunModel.most && model.shown.last?.id == "web:google" && model.shown.filter { $0.kind == .web }.count == 1,"one engine after what fits")
+        check(model.shown.count <= RunModel.most && model.shown.suffix(2).map(\.id) == ["web:google","ask:chatgpt"] && model.shown.filter { [.web,.ask].contains($0.kind) }.count == 2,
+              "one engine and one assistant after what fits")
+        model.prefs.asks = false
+        check(model.shown.last?.id == "web:google" && !model.shown.contains { $0.kind == .ask },"no assistant while that is off")
+        model.search("없는 말입니다")
+        check(model.shown.map(\.id) == ["web:google","web:naver","web:youtube"],"only the engines then")
+        model.prefs.asks = true
         model.search("   ")
         check(model.shown.isEmpty,"spaces search for nothing")
         for letter in "ㅅabcdefghijklmnopqrstuvwxyz" { model.search(String(letter)); check(model.shown.count <= RunModel.most,"never more than fits") }
@@ -68,6 +74,84 @@ enum Checks {
         for text in ["hello","a b.com","1.5","file:///etc/passwd","javascript:alert(1)","https://","-a.com"] { check(Address.url(text) == nil,"\(text) is no address") }
         let model = Demo.model()
         check(first("naver.com",model) == "https://naver.com","an address comes first")
+    }
+    /// Where addresses and questions go. Worked out only: no browser and no app is opened.
+    private static func ask() {
+        check(Assistant.chatgpt.page("a+b & 닥스").absoluteString == "https://chatgpt.com/?q=a%2Bb%20%26%20%EB%8B%A5%EC%8A%A4" && Assistant.claude.page("닥스 산책").absoluteString == "https://claude.ai/new?q=%EB%8B%A5%EC%8A%A4%20%EC%82%B0%EC%B1%85"
+              && Assistant.gemini.page("닥스").absoluteString == "https://gemini.google.com/app" && !Assistant.gemini.carries,"pages that take a question, and one that takes none")
+        check(Assistant.link("com.anthropic.claudefordesktop","a b&c")?.absoluteString == "claude://claude.ai/new?q=a%20b%26c" && Assistant.link("com.openai.codex","a b")?.absoluteString == "codex://new?prompt=a%20b"
+              && Assistant.link("com.openai.chat","a") == nil,"links into the apps")
+        check(Browsers.flags["com.google.Chrome"] == "--incognito" && Browsers.flags["com.microsoft.edgemac"] == "--inprivate" && Browsers.flags["org.mozilla.firefox"] == "--private-window"
+              && Browsers.flags["com.apple.Safari"] == nil && Browsers.known.contains("com.apple.Safari"),"how each browser is told to open a private window")
+        let chrome = "com.google.Chrome", claude = "com.anthropic.claudefordesktop", outside = Demo.outside()
+        var prefs = Preferences()
+        let link = Address.entry("naver.com")!, search = Engine.naver.entry("닥스"), page = URL(string:"https://naver.com")!
+        func does(_ entry: Entry, _ how: Act = .open) -> Errand? { outside.errand(entry,how,prefs) }
+        check(prefs.browser.isEmpty && !prefs.secret && prefs.asks && prefs.assistant == .chatgpt && prefs.via == .app,"the usual browser, an ordinary window, the app first")
+        check(does(link) == Errand(url:page) && does(search)?.url == Engine.naver.url("닥스") && does(link,.copy) == nil && does(link,.other) == nil && does(Demo.catalog()[0]) == nil,"an address goes to the browser of macOS")
+        check(does(link,.secret)?.url == nil && does(link,.secret)?.problem?.contains("Safari") == true && !outside.hides(prefs),"Safari opens no private window when told, and nothing is opened in its place")
+        prefs.browser = chrome
+        check(does(link) == Errand(url:page,app:chrome) && does(link,.secret) == Errand(url:page,app:chrome,flag:"--incognito") && outside.hides(prefs),"a chosen browser, and its private window")
+        prefs.secret = true
+        check(does(link) == Errand(url:page,app:chrome,flag:"--incognito") && does(search)?.flag == "--incognito" && does(link,.secret) == Errand(url:page,app:chrome),"private as the usual way, and the key for the other")
+        prefs.browser = "org.mozilla.firefox"
+        check(outside.browser(prefs) == "com.apple.Safari" && does(link)?.problem != nil && does(link,.secret) == Errand(url:page),"a browser that is gone leaves it to macOS")
+        prefs = Preferences(); prefs.browser = chrome
+        let asked = Assistant.claude.entry("닥스 산책"), other = Assistant.chatgpt.entry("닥스"), third = Assistant.gemini.entry("닥스")
+        check(does(asked) == Errand(url:URL(string:"claude://claude.ai/new?q=%EB%8B%A5%EC%8A%A4%20%EC%82%B0%EC%B1%85"),app:claude),"a question goes to the app that is here")
+        check(does(asked,.other) == Errand(url:Assistant.claude.page("닥스 산책"),app:chrome) && does(asked,.secret)?.flag == "--incognito" && does(asked,.secret)?.url?.host == "claude.ai","or to the web, in a private window too")
+        check(does(other) == Errand(url:Assistant.chatgpt.page("닥스"),app:chrome) && does(other,.other) == nil,"without an app the web is the only way")
+        check(does(third) == Errand(url:Assistant.gemini.page("닥스"),app:chrome,copies:"닥스") && does(third,.secret)?.copies == "닥스","a question that no address carries goes by the clipboard")
+        prefs.via = .web
+        check(does(asked)?.url?.scheme == "https" && does(asked,.other)?.app == claude,"the web first, and the key for the app")
+        var old = outside
+        old.helpers[.chatgpt] = "com.openai.chat"; prefs.via = .app
+        check(old.errand(other,.open,prefs) == Errand(url:nil,app:"com.openai.chat",copies:"닥스"),"an app that takes no link is opened with the question on the clipboard")
+        prefs.browser = ""; prefs.secret = true
+        check(does(third)?.problem != nil && does(third)?.copies == nil,"nothing is copied when nothing is opened")
+
+        let model = Demo.model()
+        var acted = [(String,Act)]()
+        model.act = { acted.append(($0.id,$1)) }
+        model.search("없는 말입니다")
+        check(model.acts(model.shown[0]) == [.open] && model.acts(model.shown[4]) == [.open,.other] && model.name(.open,model.shown[4]) == "앱에서 묻기" && model.name(.other,model.shown[4]) == "웹에서 묻기"
+              && model.name(.open,model.shown[3]) == "웹에서 묻기" && model.name(.open,model.shown[0]) == "검색","what can be done depends on what is installed")
+        check(model.key(kVK_Return,[.command,.shift]) && acted.isEmpty,"no key for a private window where there is none")
+        model.prefs.browser = chrome
+        check(model.acts(model.shown[0]) == [.open,.secret] && model.acts(model.shown[4]) == [.open,.other,.secret] && model.name(.secret,model.shown[0]) == "시크릿 창에서 검색"
+              && model.name(.secret,model.shown[4]) == "시크릿 창에서 묻기","a private window where the browser has one")
+        check(model.key(kVK_Return,[.command,.shift]) && acted.last! == ("web:google",.secret),"⇧⌘↩ opens it")
+        model.search("없는 말입니다"); model.selected = 4
+        check(model.key(kVK_Return,[.command,.option]) && acted.last! == ("ask:claude",.other),"⌥⌘↩ takes the other of app and web")
+        model.search("없는 말입니다"); model.selected = 3
+        let count = acted.count
+        check(model.key(kVK_Return,[.command,.option]) && acted.count == count,"which an assistant without an app has not")
+        model.search("naver.com")
+        check(model.acts(model.shown[0]) == [.open,.secret,.copy],"an address can be copied as before")
+        model.prefs.secret = true
+        check(model.name(.open,model.shown[0]) == "시크릿 창에서 열기" && model.name(.secret,model.shown[0]) == "일반 창에서 열기","the names follow the usual way")
+        model.search("없는 말입니다"); model.selected = 3; model.run()
+        check(acted.last! == ("ask:chatgpt",.open) && model.habits.isEmpty,"a question is not kept")
+        model.prefs.assistant = .gemini
+        model.search("메모")
+        check(model.shown.last?.id == "ask:gemini","the chosen assistant is the one offered")
+
+        // How it looks.
+        for rows in Preferences.rows {
+            model.prefs.rows = rows
+            for text in ["ㅅ","없는 말입니다","dachs","메모"] { model.search(text); check(model.shown.count <= rows && !model.shown.isEmpty,"\(rows) rows at most for \(text)") }
+        }
+        let saved = try! JSONDecoder().decode(Preferences.self,from:Data(#"{"rows":40,"tint":"neon","scale":"large","place":"middle","browser":"a.b","secret":true,"assistant":"hal","via":"web"}"#.utf8))
+        check(saved.rows == 9 && saved.tint == .system && saved.scale == .large && saved.place == .middle && saved.browser == "a.b" && saved.secret && saved.assistant == .chatgpt && saved.via == .web,
+              "settings that are not known fall back one by one")
+        let again = try! JSONDecoder().decode(Preferences.self,from:try! JSONEncoder().encode(saved))
+        check(again == saved && Preferences().rows == RunModel.most && Preferences.rows.contains(RunModel.most),"and are kept")
+        let before = RootView.height(8,false)
+        Theme.use(saved)
+        check(Theme.sized(640) == 736 && RootView.width == 736 && RootView.height(8,false) > before && Row.height == 51,"a larger window has larger rows")
+        Theme.use(Preferences())
+        check(RootView.width == 640 && RootView.height(8,false) == before && Tint.allCases.filter { $0.color == nil } == [.system],"and the usual one is as it was")
+        check(Pane.allCases.contains(.look) && Pane.allCases.contains(.web),"the settings have pages for both")
     }
     private static func habits() {
         let now = Date(), day = 86400.0
@@ -279,7 +363,7 @@ enum Checks {
         var acted = [(String,Act)]()
         model.act = { acted.append(($0.title,$1)) }
         model.search("기획안")
-        check(model.shown.map(\.kind) == [.file,.web] && model.shown[0].title == "신제품 기획안.pages" && model.shown[0].detail == "~/Documents/기획","a file is found by its name")
+        check(model.shown.map(\.kind) == [.file,.web,.ask] && model.shown[0].title == "신제품 기획안.pages" && model.shown[0].detail == "~/Documents/기획","a file is found by its name")
         check(model.acts(model.shown[0]) == [.open,.reveal,.look,.copy,.path],"what can be done with a file")
         check(model.key(kVK_ANSI_Y,.command) && acted.last?.1 == .look,"⌘Y looks at a file")
         model.run()
@@ -288,10 +372,10 @@ enum Checks {
         model.search("메모")
         check(model.shown.first?.kind == .app,"apps come before files")
         model.search("dachs")
-        check(model.shown.first?.title == "DachsDeck" && model.shown.contains { $0.kind == .file } && model.shown.last?.kind == .web && model.shown.count <= RunModel.most,"files follow what is here, before the web")
+        check(model.shown.first?.title == "DachsDeck" && model.shown.contains { $0.kind == .file } && model.shown.suffix(2).map(\.kind) == [.web,.ask] && model.shown.count <= RunModel.most,"files follow what is here, before the web")
         for text in ["1+2","32평","naver.com","ㄱ"," "] { model.search(text); check(!model.shown.contains { $0.kind == .file },"\(text) is no name of a file") }
         model.search("dachsrun-0.1.0.dmg")
-        check(model.shown.map(\.kind) == [.link,.file,.web],"a name with a dot is looked for as a file too")
+        check(model.shown.map(\.kind) == [.link,.file,.web,.ask],"a name with a dot is looked for as a file too")
         // Files that come in late.
         let slow = Demo.model()
         var waiting = [(String,([Entry]) -> Void)]()
@@ -524,9 +608,9 @@ enum Checks {
         check(saved.key(.reveal).label == "⌘R" && saved.key(.look) == Act.look.standard && saved.keys.count == 1,"and is kept")
         model.prefs.set(.reveal,Act.reveal.standard); model.prefs.set(.menu,.off)
         check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
-        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","끔","⌘K","⌘,"],"the usual keys")
+        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","⌘K","⌘,"],"the usual keys")
         let taken = Preferences().taken(besides:.look)
-        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 9,"the usual keys get along")
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 11,"the usual keys get along")
         for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
                     Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
             check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
@@ -607,6 +691,10 @@ enum Checks {
         let since = Date(), files = Files.find("Desktop")
         print(String(format:"%d files named Desktop, found in %.0f ms",files.count,Date().timeIntervalSince(since)*1000))
         check(files.allSatisfy { $0.kind == .file && Files.keeps($0.id.dropFirst(5).description,home:NSHomeDirectory()) },"files of this Mac, from the home folder only")
+        let outside = Outside.read()
+        print("browsers:",outside.browsers.map(\.name).joined(separator:", "),"· usual:",outside.name(outside.usual),"· assistants with an app:",
+              Assistant.allCases.filter { outside.helpers[$0] != nil }.map(\.name).joined(separator:", "))
+        check(outside.browsers.contains { $0.id == "com.apple.Safari" } && Set(outside.browsers.map(\.id)).count == outside.browsers.count && !outside.usual.isEmpty,"browsers of this Mac, each once")
         check(Power.canLock && FileManager.default.fileExists(atPath:Power.saverApp.path) && FileManager.default.isExecutableFile(atPath:"/usr/bin/pmset"),"what the system commands need is there")
         print("asking macOS to restart, shut down or log out:",Power.mayTell == noErr ? "allowed" : "status \(Power.mayTell)")
         print("keys to switch desktops:",[false,true].map { Desks.key($0).map { "\($0.code)/\(String($0.flags.rawValue,radix:16))" } ?? "off" }.joined(separator:" "))

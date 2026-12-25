@@ -271,8 +271,8 @@ struct OverviewView: View {
                             }
                             if own.isEmpty { nothing.padding(.horizontal,10).frame(maxWidth:.infinity,alignment:.leading).frame(height:Spread.row) }
                         }
-                        .background(RoundedRectangle(cornerRadius:9).fill(Color.accentColor.opacity(model.target == card.desk.id ? 0.14 : 0)))
-                        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.accentColor,lineWidth:model.target == card.desk.id ? 2 : 0))
+                        .background(RoundedRectangle(cornerRadius:9).fill(Color.accent.opacity(model.target == card.desk.id ? 0.14 : 0)))
+                        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.accent,lineWidth:model.target == card.desk.id ? 2 : 0))
                         .zIndex(held ? 1 : 0)
                     }
                     if model.spread.cards.isEmpty { nothing.frame(maxWidth:.infinity).frame(height:Spread.row) }
@@ -294,8 +294,8 @@ struct OverviewView: View {
                     Spacer(minLength:0)
                 }
                 .frame(width:card.frame.width,height:card.frame.height)
-                .background(RoundedRectangle(cornerRadius:12).fill(over ? Color.accentColor.opacity(0.14) : Color.primary.opacity(card.desk.shown ? 0.06 : 0.03)))
-                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.accentColor,lineWidth:over ? 2 : 0))
+                .background(RoundedRectangle(cornerRadius:12).fill(over ? Color.accent.opacity(0.14) : Color.primary.opacity(card.desk.shown ? 0.06 : 0.03)))
+                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.accent,lineWidth:over ? 2 : 0))
                 .offset(x:card.frame.minX,y:card.frame.minY)
             }
             ForEach(model.windows) { window in
@@ -313,7 +313,7 @@ struct OverviewView: View {
     private func heading(_ desk: Desk, _ count: Int) -> some View {
         HStack(spacing:6) {
             Text(desk.title(model.displays)).font(.system(size:12,weight:.semibold)).foregroundStyle(desk.shown ? Color.primary : .muted)
-            if desk.shown { Circle().fill(Color.accentColor).frame(width:6,height:6).help("지금 보이는 데스크탑").accessibilityLabel("지금 보이는 데스크탑") }
+            if desk.shown { Circle().fill(Color.accent).frame(width:6,height:6).help("지금 보이는 데스크탑").accessibilityLabel("지금 보이는 데스크탑") }
             Spacer(minLength:0)
             if count > 0 { Text("\(count)").font(.system(size:11)).monospacedDigit().foregroundStyle(Color.muted).accessibilityLabel("창 \(count)개") }
         }.lineLimit(1)
@@ -379,7 +379,7 @@ private struct Tile: View {
             .aspectRatio(window.bounds.width/max(1,window.bounds.height),contentMode:.fit)
             .clipShape(shape).overlay(shape.strokeBorder(Color.primary.opacity(0.14),lineWidth:0.5))
             .shadow(color:.black.opacity(0.18),radius:5,y:2)
-            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(chosen ? Color.accentColor : Color.primary.opacity(hovering ? 0.25 : 0),lineWidth:3).padding(-4))
+            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(chosen ? Color.accent : Color.primary.opacity(hovering ? 0.25 : 0),lineWidth:3).padding(-4))
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack(spacing:5) {
                 // Without a picture the icon is already there, only larger.
@@ -387,7 +387,7 @@ private struct Tile: View {
                 Text(window.name).font(.system(size:11,weight:chosen ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
             }
             .foregroundStyle(chosen ? Color.white : .primary)
-            .padding(.horizontal,7).frame(height:18).background(Capsule().fill(chosen ? Color.accentColor : .clear))
+            .padding(.horizontal,7).frame(height:18).background(Capsule().fill(chosen ? Color.accent : .clear))
             .frame(height:Spread.label,alignment:.bottom)
         }
         .contentShape(Rectangle()).onHover { hovering = $0 }

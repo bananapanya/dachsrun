@@ -5,10 +5,12 @@ import SwiftUI
 
 final class RunPanel: NSPanel {
     private let interactive: Bool
+    private let model: RunModel
     override var canBecomeKey: Bool { interactive }
     override var canBecomeMain: Bool { false }
     init(_ model: RunModel, interactive: Bool = true) {
         self.interactive = interactive
+        self.model = model
         super.init(contentRect:CGRect(x:0,y:0,width:RootView.width,height:RootView.height(0,false)),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         title = "DachsRun"
         isFloatingPanel = true
@@ -26,15 +28,17 @@ final class RunPanel: NSPanel {
     }
     /// The search field stays where it is while the list below it grows and shrinks. A menu is the acts of one row.
     func fit(_ rows: Int, menu: Bool = false) {
-        let height = RootView.height(rows,menu)
-        guard frame.height != height else { return }
-        setFrame(CGRect(x:frame.minX,y:frame.maxY-height,width:RootView.width,height:height),display:true)
+        let height = RootView.height(rows,menu), width = RootView.width
+        guard frame.height != height || frame.width != width else { return }
+        // A window that changes its size stays centred where it was.
+        setFrame(CGRect(x:round(frame.midX-width/2),y:frame.maxY-height,width:width,height:height),display:true)
         invalidateShadow()
     }
-    /// High enough that a full list still fits below.
+    /// High enough that a full list still fits below. In the middle, a full list has as much room above as below.
     func place() {
         guard let area = Screen.pointer?.visibleFrame else { center(); return }
-        let top = min(area.maxY-20,max(area.maxY-area.height*0.2,area.minY+RootView.height(RunModel.most,false)+20))
+        let full = RootView.height(model.prefs.rows,false), wanted = model.prefs.place == .middle ? area.midY+full/2 : area.maxY-area.height*0.2
+        let top = min(area.maxY-20,max(wanted,area.minY+full+20))
         setFrameTopLeftPoint(CGPoint(x:round(area.midX-frame.width/2),y:round(top)))
     }
     func focusSearch() {
@@ -158,6 +162,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.act = { [weak self] in self?.act($0,$1) }
         model.find = { [files] in files.find($0,$1) }
         model.running = { Self.running($0).isEmpty == false }
+        model.look = Outside.read
+        Theme.use(model.prefs)
         model.changed = { [weak self] old in self?.apply(old) }
         model.choosingKey = { [weak self] choosing in
             guard let self else { return }
@@ -258,6 +264,16 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if now.clips != old.clips { if now.clips { startClips() } else { stopClips() } }
         if now.clipDays != old.clipDays { clips.days = now.clipDays }
         if model.prefs.look != old.look { NSApp.appearance = model.prefs.look.appearance }
+        if now.tint != old.tint || now.scale != old.scale {
+            Theme.use(now)
+            // The other windows read the looks when they are drawn, so they are drawn again.
+            overview.objectWillChange.send(); clips.objectWillChange.send()
+            updateDot?.needsDisplay = true
+        }
+        if now.scale != old.scale || now.rows != old.rows || now.place != old.place {
+            panel.fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil)
+            if panel.isVisible { panel.place() }
+        }
         if model.prefs.autoUpdate != old.autoUpdate { model.updater.schedule(model.prefs.autoUpdate) }
     }
     private func installKey() {
@@ -283,6 +299,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Doing
 
     private func act(_ entry: Entry, _ how: Act) {
+        if let errand = model.outside.errand(entry,how,model.prefs) { run(errand); return }
         if how != .open {
             switch (how,entry.file) {
             case (.reveal,let url?): NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -312,7 +329,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 DispatchQueue.main.async { self?.toast("‘\(entry.title)’ 앱을 열지 못했습니다 · " + problem.localizedDescription) }
             }
         case .pane(let id): open(URL(string:"x-apple.systempreferences:" + id)!)
-        case .open(let url), .file(let url): open(url)
+        case .file(let url): open(url)
+        // An address or a question is an errand, and was run above.
+        case .open, .ask: break
         case .windows: showWindows()
         case .clips: showClips()
         case .copy(let text): copy(text,"\(entry.title) 복사했습니다")
@@ -330,6 +349,35 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path }
     }
     private func open(_ url: URL) { if !NSWorkspace.shared.open(url) { toast("열지 못했습니다") } }
+    /// Opens an address or a question where it was worked out to go. A private window is asked of the browser as it is started.
+    private func run(_ errand: Errand) {
+        if let problem = errand.problem { toast(problem); return }
+        let place = errand.app.isEmpty ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier:errand.app)
+        if !errand.app.isEmpty, place == nil { toast("여는 앱을 찾지 못했습니다"); return }
+        var note: String?
+        if let text = errand.copies {
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(text,forType:.string) else { toast("질문을 복사하지 못했습니다"); return }
+            note = "질문을 복사했습니다. ⌘V로 붙여넣으세요"
+        }
+        let how = NSWorkspace.OpenConfiguration()
+        how.activates = true
+        let done: (NSRunningApplication?,Error?) -> Void = { [weak self] _,problem in
+            DispatchQueue.main.async { if let text = problem.map({ "열지 못했습니다 · " + $0.localizedDescription }) ?? note { self?.toast(text) } }
+        }
+        switch (errand.url,place) {
+        case (let url?,let place?):
+            if let flag = errand.flag {
+                // A browser that is open hands these words to itself and opens the window there.
+                how.arguments = [flag,url.absoluteString]
+                how.createsNewApplicationInstance = true
+                NSWorkspace.shared.openApplication(at:place,configuration:how,completionHandler:done)
+            } else { NSWorkspace.shared.open([url],withApplicationAt:place,configuration:how,completionHandler:done) }
+        case (let url?,nil): NSWorkspace.shared.open(url,configuration:how,completionHandler:done)
+        case (nil,let place?): NSWorkspace.shared.openApplication(at:place,configuration:how,completionHandler:done)
+        case (nil,nil): break
+        }
+    }
 
     // MARK: - Windows
 
@@ -459,7 +507,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.isReleasedWhenClosed = false
             settings = window
         }
-        // Made again each time, so that the login item is current.
+        // Made again each time, so that the login item is current. So are the browsers that can be chosen.
+        model.load(after:5)
         clips.access = Reach.control
         settings?.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips,held:clips.history.saved ? nil : Vault.holds(vault.folder),
                                                                     clear:{ [weak self] in self?.clearClips() }))
@@ -605,6 +654,6 @@ private final class UpdateDot: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func updateLayer() {
         layer?.cornerRadius = 3
-        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = NSColor.controlAccentColor.cgColor }
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = (Theme.tint.color ?? .controlAccentColor).cgColor }
     }
 }

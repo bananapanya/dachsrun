@@ -34,10 +34,16 @@ enum Demo {
             return !words.isEmpty && words.allSatisfy { word in name.contains(word) || (Hangul.fromKeys(word) ?? Hangul.toKeys(word)).map(name.contains) == true }
         }.map { Files.entry(home+$0,name:($0 as NSString).lastPathComponent,home:home) }
     }
+    /// Two browsers, of which only one opens a private window when told, and one assistant with an app.
+    static func outside() -> Outside {
+        Outside(browsers:[Browser(id:"com.google.Chrome",name:"Google Chrome"),Browser(id:"com.apple.Safari",name:"Safari")],usual:"com.apple.Safari",
+                helpers:[.claude:"com.anthropic.claudefordesktop"])
+    }
     static func model() -> RunModel {
         let model = RunModel(store:store())
         model.scan = { catalog() }
         model.find = { $1(find($0)) }
+        model.outside = outside()
         model.use(catalog())
         return model
     }
@@ -100,7 +106,11 @@ enum Demo {
     static func render(_ folder: URL) {
         try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         NSApp.appearance = NSAppearance(named:CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
-        let model = model(), panel = RunPanel(model,interactive:false)
+        let model = model()
+        // The looks that can be chosen, for a picture of each.
+        if CommandLine.arguments.contains("--large") { model.prefs.scale = .larger; model.prefs.tint = .green; model.prefs.browser = "com.google.Chrome"; model.prefs.assistant = .claude }
+        Theme.use(model.prefs)
+        let panel = RunPanel(model,interactive:false)
         let settings = NSWindow(contentRect:CGRect(origin:.zero,size:SettingsView.size),styleMask:[.borderless],backing:.buffered,defer:false)
         settings.isReleasedWhenClosed = false
         let clips = clips(), board = ClipPanel(clips,interactive:false)
@@ -120,10 +130,15 @@ enum Demo {
         model.search("메모"); model.run()
         search("","Usual")
         search("기획","Files"); search("32평","Amount"); search("재시","Commands")
+        model.search("닥스훈트 산책"); model.selected = model.shown.count-1; model.toggleMenu()
+        panel.fit(model.menu?.count ?? 0,menu:true); save("Ask",panel)
+        model.search("없는 말입니다"); panel.fit(model.shown.count); save("Nothing",panel)
         model.search("크롬"); model.running = { _ in true }; model.toggleMenu()
         panel.fit(model.menu?.count ?? 0,menu:true); save("Acts",panel)
         model.search("")
         save("Settings",settings)
+        model.pane = .look; save("SettingsLook",settings)
+        model.pane = .web; save("SettingsWeb",settings)
         model.pane = .keys; save("SettingsKeys",settings)
         model.updater.available = "0.2.0"
         model.pane = .clips; model.prefs.clips = true; save("SettingsClips",settings)

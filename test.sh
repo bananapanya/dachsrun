@@ -6,7 +6,7 @@ build="${1:-$PWD/build}"
 bash build.sh "$build"
 app="$build/DachsRun.app/Contents/MacOS/DachsRun"
 jobs=()
-for part in search calc units web files habits keys acts clips update typing spread; do "$app" --check "$part" & jobs+=($!); done
+for part in search calc units web ask files habits keys acts clips update typing spread; do "$app" --check "$part" & jobs+=($!); done
 failed=0
 for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 # This one is timed, so it runs alone.

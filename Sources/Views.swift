@@ -5,7 +5,10 @@ extension Color {
     static let paper = Color(nsColor:.windowBackgroundColor)
     static let muted = Color(nsColor:.secondaryLabelColor)
     static let line = Color(nsColor:.separatorColor)
-    static let chosen = Color(nsColor:.selectedContentBackgroundColor)
+    /// The chosen row. A colour picked in the settings is darkened a little, as white letters stand on it.
+    static var chosen: Color { Color(nsColor:Theme.tint.color?.blended(withFraction:0.25,of:.black) ?? .selectedContentBackgroundColor) }
+    /// What is marked: a border, a dot, a badge.
+    static var accent: Color { Color(nsColor:Theme.tint.color ?? .controlAccentColor) }
 }
 
 enum Icons {
@@ -36,7 +39,7 @@ struct Marked: View {
 }
 
 struct Row: View {
-    static let height: CGFloat = 44
+    static var height: CGFloat { Theme.sized(44) }
     let entry: Entry
     let index: Int
     @ObservedObject var model: RunModel
@@ -45,15 +48,15 @@ struct Row: View {
     private var local: Bool { [.app,.pane,.command,.file].contains(entry.kind) }
     var body: some View {
         HStack(spacing:12) {
-            EntryIcon(entry:entry,chosen:chosen).frame(width:28,height:28)
+            EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
             Group {
                 if local { Marked(text:entry.title,query:model.query) } else { Text(entry.title) }
-            }.font(.system(size:entry.kind == .sum ? 18 : 14,weight:entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            }.font(.system(size:Theme.sized(entry.kind == .sum ? 18 : 14),weight:entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
-            Text(entry.detail).font(.system(size:12)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
-            Text("⌘\(index+1)").font(.system(size:11)).monospacedDigit().foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
-                .frame(width:26,alignment:.trailing).accessibilityHidden(true)
+            Text(entry.detail).font(.system(size:Theme.sized(12))).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
+            Text("⌘\(index+1)").font(.system(size:Theme.sized(11))).monospacedDigit().foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
+                .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
         }
         .padding(.horizontal,10).frame(height:Self.height)
         .foregroundStyle(chosen ? Color.white : .primary)
@@ -70,25 +73,29 @@ struct Row: View {
 struct EntryIcon: View {
     let entry: Entry
     var chosen = false
+    var factor: CGFloat = 1
     var body: some View {
         switch entry.icon {
         case .file(let path): Image(nsImage:Icons.file(path)).resizable()
-        case .symbol(let name): Symbol(name:name,chosen:chosen)
+        case .symbol(let name): Symbol(name:name,chosen:chosen,factor:factor)
         }
     }
 }
 struct Symbol: View {
     let name: String
     var chosen = false
+    /// Larger or smaller in the search window. The other windows keep their size.
+    var factor: CGFloat = 1
     var body: some View {
-        Image(systemName:name).font(.system(size:13,weight:.medium)).foregroundStyle(chosen ? Color.white : .muted).frame(width:26,height:26)
+        Image(systemName:name).font(.system(size:(13*factor).rounded(),weight:.medium)).foregroundStyle(chosen ? Color.white : .muted)
+            .frame(width:(26*factor).rounded(),height:(26*factor).rounded())
             .background(RoundedRectangle(cornerRadius:6).fill(chosen ? Color.white.opacity(0.2) : Color.primary.opacity(0.07)))
     }
 }
 
 /// One thing that can be done with the chosen row, with the key that does it.
 struct ActRow: View {
-    static let height: CGFloat = 38
+    static var height: CGFloat { Theme.sized(38) }
     let act: Act
     let entry: Entry
     let index: Int
@@ -98,10 +105,10 @@ struct ActRow: View {
     private var key: String { act == .open ? "↩" : model.prefs.key(act).isOff ? "" : model.prefs.key(act).label }
     var body: some View {
         HStack(spacing:12) {
-            Symbol(name:act.symbol,chosen:chosen).frame(width:28,height:28)
-            Text(act == .open ? entry.verb : act.name).font(.system(size:14)).lineLimit(1)
+            Symbol(name:act.symbol,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
+            Text(model.name(act,entry)).font(.system(size:Theme.sized(14))).lineLimit(1)
             Spacer(minLength:8)
-            Text(key).font(.system(size:12,weight:.medium)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
+            Text(key).font(.system(size:Theme.sized(12),weight:.medium)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
         }
         .padding(.horizontal,10).frame(height:Self.height)
         .foregroundStyle(chosen ? Color.white : .primary)
@@ -123,7 +130,7 @@ struct UpdateBadge: View {
         if let text = updater.badge, let version = updater.pendingVersion {
             Button(action:action) {
                 Label(text,systemImage:"arrow.down.circle").font(.system(size:11.5,weight:.semibold)).foregroundStyle(Color.white)
-                    .padding(.horizontal,9).frame(height:22).background(Color(nsColor:.controlAccentColor),in:Capsule())
+                    .padding(.horizontal,9).frame(height:22).background(Color.accent,in:Capsule())
             }
             .buttonStyle(.plain).focusable(false)
             .help("DachsRun \(version) · 눌러서 업데이트 화면 열기").accessibilityLabel(text)
@@ -132,8 +139,11 @@ struct UpdateBadge: View {
 }
 
 struct RootView: View {
-    static let width: CGFloat = 640
-    private static let bar: CGFloat = 60, foot: CGFloat = 34, gap: CGFloat = 8, head: CGFloat = 30
+    static var width: CGFloat { Theme.sized(640) }
+    private static var bar: CGFloat { Theme.sized(60) }
+    private static var foot: CGFloat { Theme.sized(34) }
+    private static var head: CGFloat { Theme.sized(30) }
+    private static let gap: CGFloat = 8
     /// The panel is only as tall as what it shows: the rows found, or the acts of one row under its name.
     static func height(_ rows: Int, _ menu: Bool) -> CGFloat {
         bar + foot + (menu ? head + CGFloat(rows)*ActRow.height + 2*gap : rows == 0 ? 0 : CGFloat(rows)*Row.height + 2*gap)
@@ -144,18 +154,18 @@ struct RootView: View {
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:12) {
-                Image(systemName:"magnifyingglass").font(.system(size:18,weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 파일, 설정, 계산, 웹 검색",label:"검색",size:21,focused:live,editable:live,
+                Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
             }.padding(.horizontal,18).frame(height:Self.bar)
             if let menu = model.menu, let entry = model.chosen {
                 Divider()
                 VStack(spacing:0) {
                     HStack(spacing:8) {
-                        EntryIcon(entry:entry).frame(width:18,height:18)
-                        Text(entry.title).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.middle)
+                        EntryIcon(entry:entry,factor:Theme.scale.factor).frame(width:Theme.sized(18),height:Theme.sized(18))
+                        Text(entry.title).font(.system(size:Theme.sized(12),weight:.medium)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength:8)
-                        Text(entry.detail).font(.system(size:11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
+                        Text(entry.detail).font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
                     }.padding(.horizontal,10).frame(height:Self.head).accessibilityElement(children:.combine)
                     ForEach(Array(menu.enumerated()),id:\.element) { index,act in ActRow(act:act,entry:entry,index:index,model:model) }
                 }.padding(.horizontal,8).padding(.vertical,Self.gap)
@@ -171,11 +181,11 @@ struct RootView: View {
                     hint("↩","실행")
                     hint("esc","목록으로")
                 } else if let entry = model.chosen {
-                    hint("↩",entry.verb)
+                    hint("↩",model.name(.open,entry))
                     if entry.file != nil { hint(.reveal) }
                     if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,"동작") }.buttonStyle(.plain) }
                 } else {
-                    Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(.system(size:11)).foregroundStyle(Color.muted)
+                    Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
@@ -194,8 +204,8 @@ struct RootView: View {
     }
     private func hint(_ key: String, _ text: String) -> some View {
         HStack(spacing:5) {
-            if !key.isEmpty { Text(key).font(.system(size:11,weight:.medium)).foregroundStyle(Color.primary.opacity(0.75)) }
-            Text(text).font(.system(size:11)).foregroundStyle(Color.muted)
+            if !key.isEmpty { Text(key).font(.system(size:Theme.sized(11),weight:.medium)).foregroundStyle(Color.primary.opacity(0.75)) }
+            Text(text).font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted)
         }.accessibilityElement(children:.combine)
     }
 }
@@ -217,10 +227,12 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing:0) {
             Picker("설정 화면",selection:$model.pane) { ForEach(Pane.allCases,id:\.self) { Text($0.name).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().frame(width:360).padding(.top,14).padding(.bottom,2)
+                .pickerStyle(.segmented).labelsHidden().frame(width:460).padding(.top,14).padding(.bottom,2)
             Form {
                 switch model.pane {
                 case .general: general
+                case .look: looks
+                case .web: web
                 case .keys: keys
                 case .clips: clipboard
                 case .update: update
@@ -228,6 +240,7 @@ struct SettingsView: View {
             }.formStyle(.grouped)
         }
         .frame(width:Self.size.width,height:Self.size.height)
+        .tint(Theme.tint == .system ? nil : Color.accent)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login = LoginItem.on; loginNote = LoginItem.note; clips.access = Reach.control }
     }
 
@@ -236,15 +249,9 @@ struct SettingsView: View {
             Toggle("로그인 시 자동 실행",isOn:Binding(get:{ login },set:{ loginNote = LoginItem.set($0); login = LoginItem.on }))
             if !loginNote.isEmpty { note(loginNote) }
         }
-        Section("화면") {
-            Picker("열린 창 보기",selection:$model.prefs.showing) { ForEach(Showing.allCases,id:\.self) { Text($0.name).tag($0) } }
-            Picker("모양",selection:$model.prefs.look) { ForEach(Look.allCases,id:\.self) { Text($0.name).tag($0) } }
-        }
         Section("검색") {
             Toggle("파일과 폴더도 찾기",isOn:$model.prefs.files)
             note("홈 폴더에서 이름으로 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.")
-            Picker("웹 검색",selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
-            note("입력한 글은 웹 검색을 골랐을 때만 보냅니다.")
             Toggle("자주 여는 항목을 위로",isOn:$model.prefs.learns)
             HStack {
                 note("연 앱과 설정, 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 웹 검색은 저장하지 않습니다.")
@@ -252,6 +259,63 @@ struct SettingsView: View {
                 Button("기록 지우기") { model.forget() }.disabled(model.habits.isEmpty)
             }
         }
+    }
+
+    @ViewBuilder private var looks: some View {
+        Section("색") {
+            Picker("모양",selection:$model.prefs.look) { ForEach(Look.allCases,id:\.self) { Text($0.name).tag($0) } }
+            Picker("강조 색",selection:$model.prefs.tint) { ForEach(Tint.allCases,id:\.self) { Text($0.name).tag($0) } }
+            note("고른 줄, 테두리, 새 버전 표시의 색입니다. 검색, 열린 창 보기, 클립보드 기록에 모두 씁니다.")
+        }
+        Section("검색 창") {
+            Picker("크기",selection:$model.prefs.scale) { ForEach(Scale.allCases,id:\.self) { Text($0.name).tag($0) } }
+            Picker("위치",selection:$model.prefs.place) { ForEach(Place.allCases,id:\.self) { Text($0.name).tag($0) } }
+            Picker("결과 수",selection:$model.prefs.rows) { ForEach(Array(Preferences.rows),id:\.self) { Text("\($0)줄").tag($0) } }
+            note("크기는 검색 창의 너비와 글자에 씁니다. 창은 포인터가 있는 모니터에 열립니다.")
+        }
+        Section("열린 창 보기") {
+            Picker("처음 보기",selection:$model.prefs.showing) { ForEach(Showing.allCases,id:\.self) { Text($0.name).tag($0) } }
+        }
+    }
+
+    /// The chosen browser, by its name here.
+    private var browserNote: String {
+        let outside = model.outside, name = outside.name(outside.browser(model.prefs))
+        if outside.hides(model.prefs) {
+            let key = model.prefs.key(.secret)
+            return "주소, 웹 검색, AI 웹사이트를 여기서 엽니다." + (key.isOff ? "" : " \(key.label)로 그때만 \(model.prefs.secret ? "일반 창" : "시크릿 창")으로 엽니다.")
+        }
+        return "\(name)에서는 시크릿 창을 바로 열 수 없습니다. Chrome, Edge, Firefox, Brave, Whale, Vivaldi, Opera에서 됩니다."
+            + (model.prefs.secret ? " 지금은 일반 창으로도 열지 않고 알려 주기만 합니다." : "")
+    }
+    @ViewBuilder private var web: some View {
+        let outside = model.outside
+        Section("브라우저") {
+            Picker("브라우저",selection:$model.prefs.browser) {
+                Text(outside.usual.isEmpty || !outside.browsers.contains { $0.id == outside.usual } ? "기본 브라우저" : "기본 브라우저 (\(outside.name(outside.usual)))").tag("")
+                ForEach(outside.browsers,id:\.id) { Text($0.name).tag($0.id) }
+                if !model.prefs.browser.isEmpty, !outside.browsers.contains(where:{ $0.id == model.prefs.browser }) { Text("설치되어 있지 않음").tag(model.prefs.browser) }
+            }
+            Toggle("시크릿 창으로 열기",isOn:$model.prefs.secret)
+            note(browserNote)
+        }
+        Section("웹 검색") {
+            Picker("웹 검색",selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
+            note("입력한 글은 웹 검색을 골랐을 때만 보냅니다.")
+        }
+        Section("AI에 묻기") {
+            Toggle("검색 목록에 ‘물어보기’ 넣기",isOn:$model.prefs.asks)
+            Picker("AI",selection:$model.prefs.assistant) { ForEach(Assistant.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
+            Picker("여는 곳",selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
+            note(helperNote)
+            note("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 갑니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 보내는 것은 직접 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.")
+        }
+    }
+    /// Which assistants have an app here, and what the other key does.
+    private var helperNote: String {
+        let here = Assistant.allCases.filter { model.outside.helpers[$0] != nil }.map(\.name), key = model.prefs.key(.other)
+        if here.isEmpty { return "이 Mac에는 AI 앱이 없어 웹으로 엽니다." }
+        return "이 Mac에 앱이 있는 것: " + here.joined(separator:", ") + "." + (key.isOff ? "" : " \(key.label)로 그때만 \(model.prefs.via == .app ? "웹" : "앱")으로 엽니다.")
     }
 
     /// A key that opens DachsRun from anywhere would never reach the list.
@@ -288,7 +352,7 @@ struct SettingsView: View {
         }
         Section {
             HStack(alignment:.top) {
-                note("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–8로 번호를 여는 키는 바꿀 수 없습니다.")
+                note("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.")
                 Spacer()
                 Button("기본값 복원") {
                     keyRefusal = ""; listRefusal = ""
