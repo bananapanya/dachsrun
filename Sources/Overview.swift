@@ -161,6 +161,7 @@ final class OverviewModel: ObservableObject {
     }
     func send(_ window: Win, to desk: Desk) {
         guard desk.id != window.desk, let from = desks.first(where:{ $0.id == window.desk }) else { return }
+        guard window.state == .shown else { note = "최소화하거나 가린 창은 연 다음에 옮길 수 있습니다"; return }
         guard control else { note = "창을 옮기려면 아래에서 권한을 허용하세요"; return }
         guard !desk.full, !from.full else { note = "전체 화면은 옮길 수 없습니다"; return }
         guard desk.shown, from.shown else { carry(window,desk); return }
@@ -171,12 +172,13 @@ final class OverviewModel: ObservableObject {
         selected = window.id
         reload()
     }
-    func takes(_ desk: Desk, _ window: Win) -> Bool { !desk.full && desk.id != window.desk && desks.contains { $0.id == window.desk && !$0.full } }
+    func takes(_ desk: Desk, _ window: Win) -> Bool { !desk.full && window.state == .shown && desk.id != window.desk && desks.contains { $0.id == window.desk && !$0.full } }
     /// The nearest desktop before or after its own that can take the chosen window.
     private func send(_ step: Int) {
         guard let window = chosen, let place = desks.firstIndex(where:{ $0.id == window.desk }) else { return }
         let others = step > 0 ? Array(desks[(place+1)...]) : desks[..<place].reversed()
         if let desk = others.first(where:{ takes($0,window) }) { send(window,to:desk) }
+        else if window.state != .shown { note = "최소화하거나 가린 창은 연 다음에 옮길 수 있습니다" }
         else if desks[place].full { note = "전체 화면은 옮길 수 없습니다" }
     }
     func drag(_ window: Win, _ offset: CGSize, _ point: CGPoint) {
@@ -344,12 +346,13 @@ private struct Line: View {
             Picture(path:window.path,size:22)
             Marked(text:window.name,query:Query(model.text),chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength:8)
+            if window.state != .shown { Text(window.note).font(Theme.font(12)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
             if !window.title.isEmpty { Text(window.app).font(Theme.font(12)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
         }
         .padding(.horizontal,10).frame(maxHeight:.infinity)
         .ground(chosen,hovering)
         .contentShape(Rectangle()).onHover { hovering = $0 }
-        .accessibilityElement(children:.ignore).accessibilityLabel("\(window.name), \(window.app)")
+        .accessibilityElement(children:.ignore).accessibilityLabel("\(window.name), \(window.app)" + (window.state == .shown ? "" : ", " + window.note))
         .accessibilityAddTraits(chosen ? [.isButton,.isSelected] : .isButton).accessibilityAction { model.choose(window) }
     }
 }
@@ -379,7 +382,7 @@ private struct Tile: View {
             HStack(spacing:5) {
                 // Without a picture the icon is already there, only larger.
                 if picture != nil { Picture(path:window.path,size:14) }
-                Text(window.name).font(Theme.font(11,chosen ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
+                Text(window.name + (window.state == .shown ? "" : " · " + window.note)).font(Theme.font(11,chosen ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
             }
             .foregroundStyle(chosen ? Color.badge : .text)
             .padding(.horizontal,7).frame(height:18).background(Theme.skin.edge(9).fill(chosen ? Color.accent : .clear))

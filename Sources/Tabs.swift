@@ -136,16 +136,34 @@ enum Tabs {
     }
 }
 
-/// The apps that are open, by bundle identifier: those with a window in sight first, from front to back.
+/// An app that is open. Its place is needed for one that lies outside the usual folders.
+struct OpenApp: Equatable {
+    var bundle: String
+    var name = ""
+    var url: URL?
+    /// The one in use while the search opened.
+    var front = false
+    /// A row for an app the catalog does not have. Nil for a program without a bundle to open.
+    var entry: Entry? {
+        guard let url, url.pathExtension == "app" else { return nil }
+        let file = url.deletingPathExtension().lastPathComponent
+        return .app(name.isEmpty ? file : name,[file] + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:url)
+    }
+}
+
+/// The apps that are open: those with a window in sight first, from front to back.
 enum OpenApps {
-    static func read() -> [String] {
+    static func read() -> [OpenApp] {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != getpid() }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
         let order = list.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }
         let places = Dictionary(order.enumerated().map { ($1,$0) },uniquingKeysWith:min)
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var seen = Set<String>()
         // The app in use is the last one to go to.
         func place(_ app: NSRunningApplication) -> Int { app.processIdentifier == front ? .max : places[app.processIdentifier] ?? .max-1 }
-        return apps.enumerated().sorted { (place($0.element),$0.offset) < (place($1.element),$1.offset) }.compactMap { $0.element.bundleIdentifier }
+        return apps.enumerated().sorted { (place($0.element),$0.offset) < (place($1.element),$1.offset) }
+            // The same app may be open twice, and is one row.
+            .compactMap { app in app.element.bundleIdentifier.flatMap { seen.insert($0).inserted ? OpenApp(bundle:$0,name:app.element.localizedName ?? "",url:app.element.bundleURL,front:app.element.processIdentifier == front) : nil } }
     }
 }

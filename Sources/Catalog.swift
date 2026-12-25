@@ -24,9 +24,9 @@ struct Field {
 }
 
 struct Entry: Identifiable {
-    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab }
+    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window }
     enum Icon { case file(String), symbol(String) }
-    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab) }
+    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab), window(Win), snap(Snap) }
     let id: String
     let kind: Kind
     let title: String
@@ -37,6 +37,8 @@ struct Entry: Identifiable {
     var fields = [Field]()
     /// Names the user gave it, as they are compared. Typed whole, one of these comes before everything else.
     var own = [[UInt16]]()
+    /// The app this window is listed under, by the identifier of its row.
+    var under: String?
 
     static func app(_ name: String, _ others: [String], bundle: String, url: URL) -> Entry {
         let names = [name] + others.filter { $0 != name }
@@ -46,7 +48,9 @@ struct Entry: Identifiable {
 
 /// Installed apps and System Settings, read from the usual folders. Nothing is written to disk.
 enum Catalog {
-    static func scan() -> [Entry] { commands + themes + apps() + panes(installed()) }
+    static func scan() -> [Entry] { commands + snaps + themes + apps() + panes(installed()) }
+    /// Moves the window that was in use when the search opened.
+    static let snaps = Snap.allCases.map(\.entry)
     static let windows = Entry(id:"command:windows",kind:.command,title:"열린 창 보기",detail:"DachsRun",icon:.symbol("rectangle.3.group"),action:.windows,
                                fields:["열린 창 보기","창 펼쳐 보기","데스크탑별 창","windows"].map(Field.init))
     /// What DachsRun and the Mac do themselves. 설정 alone is left to System Settings.

@@ -11,9 +11,9 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("mac",mac),("look",look)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("mac",mac),("look",look),("reach",reach)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
-    private static let asked = ["look"]
+    private static let asked = ["look","reach"]
     static func run(_ name: String?) {
         let chosen = parts.filter { name == nil ? !asked.contains($0.0) : $0.0 == name }
         guard !chosen.isEmpty else { print("No such part"); exit(2) }
@@ -152,6 +152,19 @@ enum Checks {
         Theme.use(Preferences())
         check(RootView.width == 640 && RootView.height(8,false) == before && Tint.allCases.filter { $0.color(Preferences.ownColor) == nil } == [.system],"and the usual one is as it was")
         check(Pane.allCases.contains(.look) && Pane.allCases.contains(.web),"the settings have pages for both")
+        // A window that is lower than what it shows cuts off the round corners.
+        for scale in Scale.allCases {
+            model.prefs.scale = scale; Theme.use(model.prefs)
+            func fits(_ what: String) {
+                let rows = model.menu?.count ?? min(model.shown.count,model.prefs.rows), wanted = RootView.height(rows,model.menu != nil)
+                let drawn = Demo.tall(model)
+                check(abs(drawn-wanted) < 0.5,"the window is as tall as its content, \(what), \(scale.rawValue): \(wanted) for \(drawn)")
+            }
+            model.search(""); fits("empty")
+            model.search("ㅅㅈ"); fits("with rows")
+            model.toggleMenu(); fits("with acts"); model.toggleMenu()
+        }
+        model.search(""); Theme.use(Preferences())
     }
     private static func themes() {
         // Every theme can be read, by day and by night.
@@ -227,7 +240,7 @@ enum Checks {
         again.prefs.learns = false
         check(first("ㅅㅈ",again) == before,"nothing learned while that is off")
         again.prefs.learns = true
-        again.forget()
+        again.forgetHabits()
         check(again.habits.isEmpty && store.data(forKey:"habits") == nil && first("ㅅㅈ",again) == before,"habits can be erased")
     }
     private static func keys() {
@@ -651,7 +664,7 @@ enum Checks {
         check(model.habits.isEmpty,"a place opened in a private window is not kept")
         model.prefs.secret = false; model.search("일감"); model.run()
         check(!model.habits.isEmpty,"an ordinary one is")
-        model.forget()
+        model.forgetHabits()
 
         let chrome = "app:com.google.Chrome"
         model.search("메모"); model.run()
@@ -724,13 +737,207 @@ enum Checks {
         check(model.shown.count == RunModel.most && Set(model.shown.map(\.id)).count == RunModel.most && model.shown.first?.title == "메모","many tabs leave the app on top")
 
         model.prefs.learns = false
-        model.readOpen = { ["com.apple.Notes","com.google.Chrome","com.example.unknown"] }
+        model.readOpen = { ["com.apple.Notes","com.google.Chrome","com.example.unknown"].map { OpenApp(bundle:$0) } }
         model.show()
         check(model.shown.map(\.title) == ["메모","Google Chrome"] && model.shown.allSatisfy(model.isOpen),"open apps before anything is typed")
         model.search("계산기"); check(!model.isOpen(model.shown[0]),"an app that is not open")
         model.prefs.learns = true
         model.search("크롬"); model.act = { _,_ in }; model.run(); model.show()
         check(model.shown.map(\.title) == ["Google Chrome","메모"],"what is opened often first, and nothing twice")
+    }
+    private static func windows() {
+        // What the window server says of each.
+        let there = Desks.Flags(attributes:3,tags:0x300000100482001), docked = Desks.Flags(attributes:1,tags:0x1300000100480001), closed = Desks.Flags(attributes:1,tags:0x300000100480001), gone = Desks.Flags(attributes:1,tags:0x300008100480001)
+        func state(_ flags: Desks.Flags?, seen: Bool = false, away: Bool = false, hidden: Bool = false, named: Bool = true) -> Win.State? { Desks.state(flags,seen:seen,away:away,hidden:hidden,named:named) }
+        check(state(there,seen:true) == .shown && state(there,away:true) == .shown && state(docked) == .docked && state(docked,away:true) == .docked,"windows in sight, on another desktop and in the Dock")
+        check(state(closed) == nil && state(closed,away:true) == nil && state(closed,hidden:true) == nil && state(gone,hidden:true) == .hidden,"a closed window is none, and stays none when its app is hidden as a whole")
+        check(state(nil,seen:true) == .shown && state(nil,away:true) == .shown && state(nil) == nil && state(nil,hidden:true) == .hidden,"without what macOS does not promise, only what is in sight counts here")
+
+        let model = Demo.model(), code = "app:com.microsoft.VSCode", chrome = "app:com.google.Chrome"
+        var acted = [(String,Act)](), shut = 0, answer: (([Win]) -> Void)?
+        model.act = { acted.append(($0.id,$1)) }; model.close = { shut += 1 }
+        model.readOpen = { ["com.google.Chrome","com.microsoft.VSCode","com.apple.Notes"].map { OpenApp(bundle:$0) } }
+        model.readWindows = { answer = $0; $0(Demo.windows()) }
+        model.show()
+        check(model.shown.map(\.id) == [chrome,code,"window:11","window:12","window:13","app:com.apple.Notes"],"an app with three windows shows all three under it, one with a single window does not")
+        check(model.shown[2...4].map(\.title) == ["Model.swift — dachsrun","기획서.md — dachshouse","창 3"] && model.shown[2...4].map(\.detail) == ["","데스크탑 2","최소화됨"] && model.shown[2].under == code,"by name, with where they are")
+        check(model.folds(model.shown[1]) && !model.folds(model.shown[0]) && model.windows(model.shown[1]).count == 3 && model.windows(model.shown[2]).isEmpty,"only several windows can be folded")
+        // By hand.
+        check(!model.key(kVK_RightArrow,[]) && !model.key(kVK_LeftArrow,[]),"nothing to unfold in an app with one window")
+        model.selected = 3
+        check(model.key(kVK_LeftArrow,[]) && model.shown.map(\.id) == [chrome,code,"app:com.apple.Notes"] && model.selected == 1,"← folds from a window as well, and the app is chosen")
+        check(!model.key(kVK_LeftArrow,[]) && model.key(kVK_RightArrow,[]) && model.shown.count == 6 && model.selected == 1 && shut == 0 && acted.isEmpty,"→ unfolds, and nothing is opened")
+        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.fold,.reveal,.copy,.path,.nick] && model.name(.fold,model.shown[1]) == "창 접기","so do the acts")
+        model.picked = 1
+        check(model.key(kVK_Return,[]) && model.menu == nil && model.shown.count == 3 && model.name(.fold,model.shown[1]) == "창 펼치기" && shut == 0,"without closing the list")
+        // Names that come later keep the list as it was left.
+        model.selected = 1; _ = model.key(kVK_RightArrow,[]); model.selected = 4
+        var later = Demo.windows(); later[3].title = "zsh"; answer?(later)
+        check(model.shown[4].title == "zsh" && model.selected == 4,"a name that comes in late leaves the choice where it is")
+        model.run()
+        check(acted.last! == ("window:13",.open) && shut == 1 && model.habits.isEmpty,"↩ goes to the window, and nothing of it is kept")
+        check(model.acts(model.shown[2]) == [.open,.left,.right,.full,.shut] && model.acts(model.shown[3]) == [.open] && model.name(.open,model.shown[2]) == "창으로 이동","what can be done with a window here, and with one on another desktop")
+        let late = answer
+        model.show(); model.forget(); late?(later)
+        check(model.windows.isEmpty,"an answer from before is dropped")
+
+        // While something is typed.
+        model.show(); model.search("vsc")
+        check(Array(model.shown.prefix(4)).map(\.id) == [code,"window:11","window:12","window:13"] && model.shown.last?.kind == .ask,"the app that was named opens by itself")
+        check(!model.key(kVK_LeftArrow,[]) && model.shown.count > 4,"← stays with the text until the list was used")
+        model.selected = 1
+        check(model.key(kVK_LeftArrow,[]) && model.shown.map(\.id).filter { $0.hasPrefix("window:") }.isEmpty && !model.key(kVK_RightArrow,[],ended:false) && model.key(kVK_RightArrow,[]) && model.key(kVK_LeftArrow,[]),"→ only behind the last letter, and ← once it was unfolded by hand")
+        model.search("vs code"); check(!model.shown.contains { $0.kind == .window },"and it stays folded while the list is open")
+        model.show(); model.search("기획서")
+        check(model.shown.first?.id == "window:12" && model.shown.first?.detail == "Visual Studio Code · 데스크탑 2" && model.shown.first?.under == nil,"a window is found by its own name")
+        model.search("rlghlrtj"); check(model.shown.first?.id == "window:12","with the other input source too")
+        model.search("ㄱ"); check(!model.shown.contains { $0.id == "window:12" },"but not by one letter")
+        for typed in ["code","크롬","메모","dachs","기획"] {
+            model.search(typed); let ids = model.shown.map(\.id)
+            check(Set(ids).count == ids.count,"\(typed) lists nothing twice")
+        }
+        model.search("닥스훈트"); check(model.shown.contains { $0.id == "window:21" },"a browser's window by the tab on show")
+        model.readTabs = { $0([Tab(title:"닥스훈트 산책 코스",browser:"Google Chrome",path:"",pid:2,current:true)],true) }
+        model.show(); model.search("닥스훈트"); check(!model.shown.contains { $0.kind == .window } && model.shown.contains { $0.kind == .tab },"not twice when its tabs are known")
+        check(Set(model.shown.map(\.id)).count == model.shown.count,"every row once")
+        model.prefs.unfolds = false
+        model.show()
+        check(!model.shown.contains { $0.kind == .window } && model.folds(model.shown[1]),"folded at first when that is chosen")
+        model.selected = 1; check(model.key(kVK_RightArrow,[]) && model.shown.count == 6,"and unfolded by hand")
+        check(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(model.prefs)) == model.prefs && Preferences().unfolds,"the choice is kept")
+        // The app in use is last in line, but its other windows are often what is looked for.
+        model.prefs.unfolds = true
+        model.readOpen = { ["com.google.Chrome","com.apple.Notes","com.apple.iCal","com.apple.Music","com.apple.Photos","com.apple.calculator","com.apple.Safari","com.bananapanya.dachsdeck","com.microsoft.VSCode"]
+            .enumerated().map { OpenApp(bundle:$1,front:$0 == 8) } }
+        model.show()
+        check(Array(model.shown.prefix(6)).map(\.id) == [chrome,code,"window:11","window:12","window:13","app:com.apple.Notes"] && model.shown.count == 12,"the app in use with several windows is near the top, and no open app is cut off")
+        model.readWindows = { $0(Array(Demo.windows().prefix(2))) }; model.show()
+        check(model.shown.last?.id == code && model.shown.count == 9,"with one window it stays last")
+        // More than there is room for.
+        model.prefs.unfolds = true
+        model.readWindows = { $0((0..<30).map { Win(id:CGWindowID(100+$0),pid:9,app:"메모",title:"메모 \($0)",bounds:.zero,desk:1,path:"",bundle:"com.apple.Notes") }) }
+        model.show(); let panel = RunPanel(model,interactive:false); panel.fit(model.shown.count)
+        check(model.shown.count == 39 && panel.frame.height == RootView.height(model.prefs.rows,false),"a long list keeps the height that was chosen, and scrolls")
+        check(model.key(kVK_UpArrow,[]) && model.selected == 38,"every row can be reached")
+
+        // Open apps from elsewhere.
+        let built = OpenApp(bundle:"com.example.built",name:"방금 만든 앱",url:URL(fileURLWithPath:"/Users/dachs/build/Built.app"))
+        model.readWindows = { _ in }
+        model.readOpen = { [built,OpenApp(bundle:"com.example.tool",name:"tool",url:URL(fileURLWithPath:"/usr/local/bin/tool")),OpenApp(bundle:"com.apple.Notes",name:"메모")] }
+        model.show()
+        check(model.shown.map(\.title) == ["방금 만든 앱","메모"] && first("ㅂㄱㅁㄷ",model) == "방금 만든 앱" && first("built",model) == "방금 만든 앱" && model.isOpen(model.shown[0]),"an open app is found wherever it lies")
+        model.use(Demo.catalog()); check(first("방금",model) == "방금 만든 앱","also after the apps are read again")
+        model.readOpen = { [] }; model.show(); model.search("방금"); check(!model.shown.contains { $0.title == "방금 만든 앱" },"and gone once it is closed")
+
+        // Places for the window in use.
+        let one = CGRect(x:0,y:30,width:1001,height:800), two = CGRect(x:1001,y:0,width:1920,height:1080), window = CGRect(x:300,y:200,width:400,height:300)
+        check(Snap.left.frame(window,[one]) == CGRect(x:0,y:30,width:500,height:800) && Snap.right.frame(window,[one]) == CGRect(x:500,y:30,width:501,height:800)
+              && Snap.top.frame(window,[one]) == CGRect(x:0,y:30,width:1001,height:400) && Snap.bottom.frame(window,[one]) == CGRect(x:0,y:430,width:1001,height:400) && Snap.full.frame(window,[one]) == one,"halves meet without a gap")
+        check(Snap.middle.frame(CGRect(x:0,y:0,width:401,height:2000),[one]) == CGRect(x:300,y:30,width:401,height:800),"the middle, made smaller only when it has to be")
+        check(Snap.next.frame(window,[one]) == nil && Snap.next.frame(window,[one,two]).map(two.contains) == true && Snap.next.frame(CGRect(x:1200,y:100,width:400,height:300),[one,two]).map(one.contains) == true,"the next display, and back")
+        check(Snap.full.frame(CGRect(x:900,y:100,width:900,height:300),[one,two]) == two && Snap.full.frame(CGRect(x:-5000,y:0,width:10,height:10),[one,two]) == one && Snap.full.frame(window,[]) == nil,"on the display it is on for the most part")
+        let fresh = Demo.model()
+        for (typed,wanted) in [("왼쪽 절반",Snap.left),("오른쪽 절반",.right),("최대화",.full),("maximize",.full),("가운데로",.middle),("다음 모니터",.next),("left half",.left)] {
+            fresh.search(typed); check(fresh.shown.first?.action == .snap(wanted),"\(typed) finds \(wanted), not \(fresh.shown.first?.title ?? "nothing")")
+        }
+        check(first("창",fresh) == "열린 창 보기" && first("모니터",fresh) == "디스플레이","what was found before is still found")
+        for snap in Snap.allCases { check(NSImage(systemSymbolName:snap.symbol,accessibilityDescription:nil) != nil,"symbol \(snap.symbol)") }
+        for act in Act.allCases { check(NSImage(systemSymbolName:act.symbol,accessibilityDescription:nil) != nil,"symbol \(act.symbol)") }
+        check(NSImage(systemSymbolName:"macwindow",accessibilityDescription:nil) != nil,"symbol of a window")
+
+        // All of them together.
+        let all = Demo.overview(CGSize(width:640,height:600),.list), put = Win(id:40,pid:1,app:"메모",title:"접어 둔 메모",bounds:CGRect(x:0,y:0,width:500,height:400),desk:1,path:"",state:.docked)
+        var moved = 0
+        all.move = { _,_ in moved += 1; return true }
+        all.update(all.desks,all.windows + [put],in:CGSize(width:640,height:600))
+        check(!all.takes(all.desks[2],put) && all.takes(all.desks[2],all.windows[0]),"a window in the Dock is not dragged")
+        all.send(put,to:all.desks[2]); check(moved == 0 && all.note.contains("최소화"),"and the reason is said")
+    }
+    private static func dates() {
+        let zone = TimeZone(identifier:"Asia/Seoul")!, format = ISO8601DateFormatter(), now = format.date(from:"2026-12-25T23:30:00+09:00")!
+        func shows(_ text: String) -> [String] { Dates.entry(text,now:now,zone:zone).map { entry in if case .copy(let copy) = entry.action { return [entry.title,entry.detail,copy] } else { return [] } } ?? [] }
+        for (text,wanted) in [("100일 뒤",["2027년 4월 4일 일요일","100일 남음","2027-04-04"]),("3주 전",["2026년 12월 4일 금요일","21일 지남","2026-12-04"]),("2개월 후",["2027년 2월 25일 목요일","62일 남음","2027-02-25"]),
+                              ("오늘",["2026년 12월 25일 금요일","오늘","2026-12-25"]),("내일",["2026년 12월 26일 토요일","1일 남음","2026-12-26"]),("오늘 + 10일",["2027년 1월 4일 월요일","10일 남음","2027-01-04"]),
+                              ("2026-12-25",["2026년 12월 25일 금요일","오늘","2026-12-25"]),("2027.3.1",["2027년 3월 1일 월요일","66일 남음","2027-03-01"]),("2027/3/1",["2027년 3월 1일 월요일","66일 남음","2027-03-01"]),
+                              ("3월 1일",["2027년 3월 1일 월요일","66일 남음","2027-03-01"]),("12월 25일",["2026년 12월 25일 금요일","오늘","2026-12-25"]),("12월 24일",["2027년 12월 24일 금요일","364일 남음","2027-12-24"]),
+                              ("3월 1일까지",["66일 남음","2027년 3월 1일 월요일","66"]),("2026-12-20까지",["5일 지남","2026년 12월 20일 일요일","-5"]),("2027-01-31 + 1개월",["2027년 2월 28일 일요일","65일 남음","2027-02-28"]),
+                              ("2027-03-01 - 1주",["2027년 2월 22일 월요일","59일 남음","2027-02-22"]),("3월 1일 100일 뒤",["2027년 6월 9일 수요일","166일 남음","2027-06-09"]),
+                              ("오늘부터 100일째",["2027년 4월 3일 토요일","99일 남음","2027-04-03"]),("2026-12-25 ~ 2027-03-01",["66일","9주 3일 · 첫날 포함 67일","66"]),
+                              ("12월 30일부터 1월 2일까지",["3일","첫날 포함 4일","3"]),("2028년 2월 29일",["2028년 2월 29일 화요일","431일 남음","2028-02-29"])] {
+            check(shows(text) == wanted,"\(text) is \(wanted), not \(shows(text))")
+        }
+        check(shows("2월 29일").first == "2028년 2월 29일 화요일","29 February waits for a leap year")
+        for text in ["","일","뒤","3일","100일","오늘부터 100일","2027-02-30","2월 30일","13월 1일","2027-3/1","0000-01-01","99999999일 뒤","999999년 뒤","3000년 전","1234","기획안","3분 뒤","2 - 1","오늘 회의","내일까지 보고서","~","오늘~","1.2.3"] {
+            check(shows(text).isEmpty,"\(text) is no date, not \(shows(text))")
+        }
+        let model = Demo.model()
+        model.search("100일 뒤")
+        check(model.shown.first?.kind == .sum && model.shown.first?.verb == "결과 복사" && model.shown.last?.kind == .ask,"a date is copied like a sum")
+        model.search("2027/3/1"); check(model.shown.first?.title == "2027년 3월 1일 월요일" && model.shown.filter { $0.kind == .sum }.count == 1,"and is no division")
+        model.search("12/4"); check(model.shown.first?.title == "3","which this one stays")
+    }
+
+    // MARK: - Other apps' windows, for real
+
+    /// Three small windows in a process of its own, for the check below. Nobody else's window is touched.
+    static func stand() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let windows = (1...3).map { number -> NSWindow in
+            let window = NSWindow(contentRect:CGRect(x:120+number*40,y:120+number*40,width:320,height:200),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+            window.title = "DachsRun 검사 \(number)"
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+            return window
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { windows[0].miniaturize(nil) }
+        // Never left behind.
+        DispatchQueue.main.asyncAfter(deadline:.now()+25) { exit(0) }
+        app.run()
+    }
+    /// Takes the windows above out of the Dock, forward, to one side and away. It takes the keyboard for a few seconds, so it runs only when asked for by name.
+    private static func reach() {
+        guard Reach.control else { print("reach: no permission to reach other apps' windows"); exit(2) }
+        let before = NSWorkspace.shared.frontmostApplication, stand = Process()
+        stand.executableURL = Bundle.main.executableURL
+        stand.arguments = ["--stand"]
+        try! stand.run()
+        defer { stand.terminate(); before?.activate() }
+        func own() -> [Win] { Desks.windows(Desks.read()).filter { $0.pid == stand.processIdentifier } }
+        func until(_ limit: Double = 4, _ done: () -> Bool) -> Bool {
+            let end = Date()+limit
+            while Date() < end { if done() { return true }; RunLoop.main.run(until:Date()+0.05) }
+            return done()
+        }
+        func fail(_ label: String) { stand.terminate(); before?.activate(); check(false,label) }
+        func must(_ value: Bool, _ label: String) { if value { count += 1 } else { fail(label + " · " + own().map { "\($0.title) \($0.state)" }.joined(separator:", ")) } }
+        must(until { own().count == 3 && own().contains { $0.state == .docked } },"two windows and one in the Dock")
+        guard let docked = own().first(where:{ $0.state == .docked }), let behind = own().filter({ $0.state == .shown }).last else { fail("windows to try"); return }
+        func front(_ window: Win) -> Bool {
+            var title: CFTypeRef?
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == window.pid, Desks.windows(Desks.read()).first?.id == window.id, let node = Reach.current() else { return false }
+            return AXUIElementCopyAttributeValue(node,kAXTitleAttribute as CFString,&title) == .success && title as? String == window.title
+        }
+        must(Reach.focus(behind) && until { front(behind) },"the window behind comes forward and takes the keys")
+        if let other = own().first(where:{ $0.state == .shown && $0.id != behind.id }) {
+            // The way to a window on another desktop, tried on this one.
+            before?.activate(); RunLoop.main.run(until:Date()+0.4)
+            Reach.bring(other)
+            must(until(2) { front(other) },"the window server and then the app bring one before all others from behind another app")
+            Reach.bring(behind)
+            must(until(2) { front(behind) },"and one from behind another window of the same app")
+        }
+        must(Reach.focus(docked) && until { front(docked) && own().first?.state == .shown },"the one in the Dock comes out")
+        for snap in [Snap.left,.right,.full,.middle] {
+            RunLoop.main.run(until:Date()+0.3)
+            let problem = Reach.lay(Reach.current(),snap)
+            must(problem == nil,"\(snap): \(problem ?? "")")
+        }
+        must(Reach.titles([docked.pid]).count == 3,"names from the app itself")
+        must(Reach.close(docked) && until { own().count == 2 && !own().contains { $0.id == docked.id } },"a closed window is gone from the list, though the app keeps it")
+        NSRunningApplication(processIdentifier:docked.pid)?.hide()
+        must(until { own().allSatisfy { $0.state == .hidden } && own().count == 2 },"windows of a hidden app are known")
+        must(Reach.focus(behind) && until { front(behind) },"and come back")
     }
     private static func acts() {
         let model = Demo.model()
@@ -767,9 +974,9 @@ enum Checks {
         check(saved.key(.reveal).label == "⌘R" && saved.key(.look) == Act.look.standard && saved.keys.count == 1,"and is kept")
         model.prefs.set(.reveal,Act.reveal.standard); model.prefs.set(.menu,.off)
         check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
-        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","끔","⌘K","⌘,"],"the usual keys")
+        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","끔","끔","끔","끔","끔","⌘K","⌘,"],"the usual keys")
         let taken = Preferences().taken(besides:.look)
-        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 12,"the usual keys get along")
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 16,"the usual keys get along")
         for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
                     Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
             check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
@@ -858,7 +1065,20 @@ enum Checks {
         print(String(format:"%d tabs, %d on show, read in %.0f ms%@",tabs?.0.count ?? 0,tabs?.0.filter(\.current).count ?? 0,Date().timeIntervalSince(asked)*1000,Reach.control ? "" : " (no permission to read them)"))
         check(tabs != nil,"browsers answer or are left behind")
         let open = OpenApps.read()
-        check(open.contains("com.apple.finder") && Set(open).count == open.count,"the apps that are open")
+        check(open.contains { $0.bundle == "com.apple.finder" } && Set(open.map(\.bundle)).count == open.count,"the apps that are open, each once")
+        print("windows by state:",[("shown",Win.State.shown),("in the Dock",.docked),("hidden",.hidden)].map { name,state in "\(windows.filter { $0.state == state }.count) \(name)" }.joined(separator:", "),
+              "· apps with several:",Dictionary(grouping:windows,by:\.bundle).values.filter { $0.count > 1 }.count,"· open apps outside the usual folders:",open.filter { app in !found.contains { $0.id == "app:" + app.bundle } }.count)
+        // What is in sight must be in the list, and nothing on a desktop in view may be there without being in sight.
+        let sight = Set((CGWindowListCopyWindowInfo([.optionOnScreenOnly],kCGNullWindowID) as? [[String:Any]] ?? []).compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        check(windows.allSatisfy { $0.state != .shown || !$0.away.isEmpty || sight.contains($0.id) },"no window is listed as open that cannot be seen")
+        // The list as it opens here. Only counts are printed.
+        model.readOpen = OpenApps.read; model.readWindows = OpenWindows.read
+        let opening = Date()
+        model.show()
+        print(String(format:"the list opens in %.0f ms",Date().timeIntervalSince(opening)*1000),"· rows:",model.shown.count,"· unfolded:",
+              model.shown.filter(model.unfolded).map { "\($0.title) \(model.windows($0).count)" }.joined(separator:", "))
+        check(model.shown.filter { $0.kind == .app }.allSatisfy { app in let own = model.windows(app).count; return model.shown.filter { $0.under == app.id }.count == (own > 1 ? own : 0) },"every window of an app with several has a row")
+        check(model.open.allSatisfy { app in app.entry == nil || model.catalog.contains { $0.id == "app:" + app.bundle } },"every open app can be found")
         let outside = Outside.read()
         print("browsers:",outside.browsers.map(\.name).joined(separator:", "),"· usual:",outside.name(outside.usual),"· assistants with an app:",
               Assistant.allCases.filter { outside.helpers[$0] != nil }.map(\.name).joined(separator:", "))

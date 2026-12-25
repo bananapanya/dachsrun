@@ -58,20 +58,38 @@ struct Row: View {
     @ObservedObject var model: RunModel
     @LocalState private var hovering = false
     private var chosen: Bool { model.selected == index }
-    private var local: Bool { [.app,.pane,.command,.file,.spot,.tab].contains(entry.kind) }
+    private var local: Bool { [.app,.pane,.command,.file,.spot,.tab,.window].contains(entry.kind) }
+    private var quiet: Color { chosen ? Color.ink.opacity(0.85) : .muted }
+    /// How many windows the app has, and whether they are listed below. A click opens and closes that list.
+    @ViewBuilder private var fold: some View {
+        if model.folds(entry) {
+            let open = model.unfolded(entry), count = model.windows(entry).count
+            Button { model.fold(entry) } label: {
+                HStack(spacing:4) {
+                    Text("창 \(count)개").font(Theme.font(Theme.sized(11),.medium)).monospacedDigit()
+                    Image(systemName:open ? "chevron.down" : "chevron.right").font(.system(size:Theme.sized(9),weight:.semibold)).frame(width:Theme.sized(9))
+                }
+                .foregroundStyle(quiet).padding(.horizontal,Theme.sized(7)).frame(height:Theme.sized(20))
+                .background(Theme.skin.edge(6).fill(chosen ? Color.ink.opacity(0.18) : Color.text.opacity(0.07))).contentShape(Rectangle())
+            }.buttonStyle(.plain).focusable(false).fixedSize().help(open ? "창 접기 ←" : "창 펼치기 →").accessibilityLabel("창 \(count)개 " + (open ? "접기" : "펼치기"))
+        }
+    }
     var body: some View {
         HStack(spacing:12) {
+            // The windows of an app stand a step to the right of it.
+            if entry.under != nil { Color.clear.frame(width:Theme.sized(16),height:1) }
             EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
             Group {
                 if local { Marked(text:entry.title,query:model.query,chosen:chosen) } else { Text(entry.title) }
             }.font(Theme.font(Theme.sized(entry.kind == .sum ? 18 : 14),entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            fold
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
             HStack(spacing:6) {
                 if model.isOpen(entry) { Circle().fill(chosen ? Color.ink : .accent).frame(width:Theme.sized(6),height:Theme.sized(6)).accessibilityHidden(true) }
-                Text(entry.detail + (model.isOpen(entry) ? " · 열려 있음" : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
+                Text(entry.detail + (model.isOpen(entry) ? " · 열려 있음" : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head)
             }
-            Text("⌘\(index+1)").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted)
+            Text(index < 9 ? "⌘\(index+1)" : "").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(quiet)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
         }
         .padding(.horizontal,10).frame(height:Self.height)
@@ -82,6 +100,7 @@ struct Row: View {
         .accessibilityElement(children:.combine)
         .accessibilityAddTraits(chosen ? [.isButton,.isSelected] : .isButton)
         .accessibilityAction { model.run(index) }
+        .accessibilityActions { if model.folds(entry) { Button(model.unfolded(entry) ? "창 접기" : "창 펼치기") { model.fold(entry) } } }
     }
 }
 
@@ -117,7 +136,7 @@ struct ActRow: View {
     @ObservedObject var model: RunModel
     @LocalState private var hovering = false
     private var chosen: Bool { model.picked == index }
-    private var key: String { act == .open ? "↩" : model.prefs.key(act).isOff ? "" : model.prefs.key(act).label }
+    private var key: String { act == .open ? "↩" : act == .fold ? (model.unfolded(entry) ? "←" : "→") : model.prefs.key(act).isOff ? "" : model.prefs.key(act).label }
     var body: some View {
         HStack(spacing:12) {
             Symbol(name:act.symbol,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
@@ -159,8 +178,10 @@ struct RootView: View {
     private static var head: CGFloat { Theme.sized(30) }
     private static let gap: CGFloat = 8
     /// The panel is only as tall as what it shows: the rows found, or the acts of one row under its name.
+    /// The lines between the parts count too. If the window is lower than its content, the round corners are cut off.
     static func height(_ rows: Int, _ menu: Bool) -> CGFloat {
-        bar + foot + (menu ? head + CGFloat(rows)*ActRow.height + 2*gap : rows == 0 ? 0 : CGFloat(rows)*Row.height + 2*gap)
+        let parts = menu ? head + CGFloat(rows)*ActRow.height + 2*gap : rows == 0 ? 0 : CGFloat(rows)*Row.height + 2*gap
+        return bar + foot + Rule.room + (parts > 0 ? parts + Rule.room : 0)
     }
     @ObservedObject var model: RunModel
     var live = true
@@ -169,7 +190,7 @@ struct RootView: View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 창, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
                 ClearButton(shown:!model.text.isEmpty,size:Theme.sized(15)) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
@@ -177,7 +198,7 @@ struct RootView: View {
                 Rule()
                 VStack(spacing:0) {
                     HStack(spacing:8) {
-                        EntryIcon(entry:entry,factor:Theme.scale.factor).frame(width:Theme.sized(18),height:Theme.sized(18))
+                        EntryIcon(entry:entry,factor:Theme.scale.factor*0.7).frame(width:Theme.sized(18),height:Theme.sized(18))
                         Text(entry.title).font(Theme.font(Theme.sized(12),.medium)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength:8)
                         Text(entry.detail).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
@@ -186,9 +207,7 @@ struct RootView: View {
                 }.padding(.horizontal,8).padding(.vertical,Self.gap)
             } else if !model.shown.isEmpty {
                 Rule()
-                VStack(spacing:0) {
-                    ForEach(Array(model.shown.enumerated()),id:\.element.id) { index,entry in Row(entry:entry,index:index,model:model) }
-                }.padding(.horizontal,8).padding(.vertical,Self.gap)
+                rows.padding(.vertical,Self.gap)
             }
             Rule()
             HStack(spacing:14) {
@@ -197,12 +216,14 @@ struct RootView: View {
                     hint("esc","목록으로")
                 } else if let entry = model.chosen {
                     hint("↩",model.name(.open,entry))
-                    if entry.file != nil { hint(.reveal) }
+                    if model.folds(entry) { hint(model.unfolded(entry) ? "←" : "→",model.name(.fold,entry)) } else if entry.file != nil { hint(.reveal) }
                     if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,"동작") }.buttonStyle(.plain) }
                 } else {
                     Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
                 }
                 Spacer()
+                // Without a bar beside the rows this is what tells that there are more.
+                if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓","\(model.shown.count-model.prefs.rows)개 더") }
                 UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
                 Button { model.close(); model.openSettings() } label: { hint(.settings) }.buttonStyle(.plain)
             }.padding(.horizontal,18).frame(height:Self.foot)
@@ -211,6 +232,20 @@ struct RootView: View {
         .frame(maxHeight:.infinity,alignment:.top)
         .sheet()
         .id(Theme.stamp)
+    }
+    /// As many as the settings allow, and the rest below. That is only needed once windows are listed under their apps.
+    private var rows: some View {
+        let shown = model.shown, most = model.prefs.rows
+        return ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing:0) {
+                    ForEach(Array(shown.enumerated()),id:\.element.id) { index,entry in Row(entry:entry,index:index,model:model) }
+                }.padding(.horizontal,8)
+            }
+            .scrollDisabled(shown.count <= most).scrollIndicators(.never).frame(height:CGFloat(min(shown.count,most))*Row.height)
+            .onChange(of:model.selected) { _,index in if shown.indices.contains(index) { reader.scrollTo(shown[index].id) } }
+            .onChange(of:model.text) { if let first = model.shown.first { reader.scrollTo(first.id,anchor:.top) } }
+        }
     }
     /// With the key as it is set now. Without a key the name stands alone.
     private func hint(_ act: Act, _ name: String? = nil) -> some View {
@@ -262,6 +297,9 @@ struct SettingsView: View {
         Section("검색") {
             Toggle("파일과 폴더도 찾기",isOn:$model.prefs.files)
             note("홈 폴더에서 이름으로 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.")
+            Toggle("열린 앱의 창 펼쳐 보기",isOn:$model.prefs.unfolds)
+            if !Reach.pictures { LabeledContent("창 제목을 읽는 권한") { Button("권한 허용…") { _ = CGRequestScreenCaptureAccess() } } }
+            note("창이 여러 개인 앱은 아래에 창마다 한 줄씩 나옵니다. 입력했을 때는 맨 위 앱만 펼칩니다. 끄면 →로 펼치고 ←로 접습니다. 창 제목은 저장하지 않습니다.")
             Toggle("브라우저 탭도 찾기",isOn:$model.prefs.tabs)
             if model.prefs.tabs, !clips.access { LabeledContent("탭을 읽는 권한") { Button("권한 허용…") { Reach.askControl() } } }
             note("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.")
@@ -269,7 +307,7 @@ struct SettingsView: View {
             HStack {
                 note("연 앱, 설정, 바로가기와 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.")
                 Spacer()
-                Button("기록 지우기") { model.forget() }.disabled(model.habits.isEmpty)
+                Button("기록 지우기") { model.forgetHabits() }.disabled(model.habits.isEmpty)
             }
         }
     }

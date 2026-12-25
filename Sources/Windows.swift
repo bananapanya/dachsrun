@@ -14,15 +14,29 @@ struct Desk: Identifiable, Equatable {
     func title(_ displays: Int) -> String { (displays > 1 ? "모니터 \(display+1) · " : "") + (full ? "전체 화면" : "데스크탑 \(number)") }
 }
 struct Win: Identifiable, Equatable {
+    /// In sight on its desktop, put away in the Dock, or gone with an app that was hidden as a whole.
+    enum State { case shown, docked, hidden }
     let id: CGWindowID
     let pid: pid_t
     let app: String
-    let title: String
+    var title: String
     /// From the top left corner of the first display.
     let bounds: CGRect
     var desk: UInt64
     let path: String
+    var bundle = ""
+    var state = State.shown
+    /// The desktop it is on, while that one is not shown. Apps tell nothing of such a window, so it can be gone to and no more.
+    var away = ""
     var name: String { title.isEmpty ? app : title }
+    /// What is to be known of it besides its name, or nothing for one in plain sight.
+    var note: String {
+        switch state {
+        case .docked: return "최소화됨"
+        case .hidden: return "앱 가려짐"
+        case .shown: return away
+        }
+    }
 }
 
 /// Which windows are on which desktop. macOS has no public way to ask, so this looks the calls up and does without them when they are gone.
@@ -70,6 +84,8 @@ enum Desks {
         let all = places(id)
         return read().first { $0.shown && all.contains($0.id) }?.id ?? all.first
     }
+    /// Whether a window is still open, also where it cannot be seen. `bounds` answers only for one in sight.
+    static func holds(_ id: CGWindowID) -> Bool { windows(read()).contains { $0.id == id } }
     static func bounds(_ id: CGWindowID) -> CGRect? {
         let list = CGWindowListCopyWindowInfo([.optionIncludingWindow],id) as? [[String:Any]]
         return (list?.first?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation:$0) }
@@ -84,23 +100,54 @@ enum Desks {
         var letter: UInt16 = 0, code: UInt16 = 0, flags: UInt32 = 0
         return value(id,&letter,&code,&flags) == 0 ? Switch(code:code,flags:CGEventFlags(rawValue:UInt64(flags))) : nil
     }
-    /// Ordinary windows, the front one first. Minimised windows are on no desktop and are left out.
+    /// What the window server knows of a window beyond the public list.
+    struct Flags { let attributes: UInt64, tags: UInt64 }
+    private static func flags(_ ids: [CGWindowID]) -> [CGWindowID:Flags]? {
+        guard let connection, !ids.isEmpty, let ask = call("SLSWindowQueryWindows",(@convention(c) (Int32,CFArray,Int32) -> Unmanaged<CFTypeRef>?).self),
+              let copy = call("SLSWindowQueryResultCopyWindows",(@convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?).self), let next = call("SLSWindowIteratorAdvance",(@convention(c) (CFTypeRef) -> Bool).self),
+              let number = call("SLSWindowIteratorGetWindowID",(@convention(c) (CFTypeRef) -> UInt32).self), let tags = call("SLSWindowIteratorGetTags",(@convention(c) (CFTypeRef) -> UInt64).self),
+              let attributes = call("SLSWindowIteratorGetAttributes",(@convention(c) (CFTypeRef) -> UInt64).self),
+              let result = ask(connection,ids as CFArray,Int32(ids.count))?.takeRetainedValue(), let each = copy(result)?.takeRetainedValue() else { return nil }
+        var all = [CGWindowID:Flags]()
+        while next(each) { all[number(each)] = Flags(attributes:attributes(each),tags:tags(each)) }
+        return all.isEmpty ? nil : all
+    }
+    /// Apps keep windows they have closed or never showed, and those are in the list as well. Nil for such a one.
+    /// Seen on macOS 27.2: the second attribute is set for a window that is there, on a hidden desktop too, tag 60 for one in the Dock, and tag 39 for one that went with its app.
+    static func state(_ flags: Flags?, seen: Bool, away: Bool, hidden: Bool, named: Bool) -> Win.State? {
+        if let flags, flags.tags & 1 << 60 != 0 { return .docked }
+        if let flags { return flags.attributes & 2 != 0 ? .shown : hidden && flags.tags & 1 << 39 != 0 ? .hidden : nil }
+        // Without the flags a window that should be in sight and is not cannot be told from a closed one.
+        return seen || away ? .shown : hidden && named ? .hidden : nil
+    }
+    /// Ordinary windows, the front one first and those in the Dock last.
     static func windows(_ desks: [Desk]) -> [Win] {
-        let known = Set(desks.map(\.id)), own = getpid()
+        let known = Set(desks.map(\.id)), own = getpid(), titled = Reach.pictures, displays = Set(desks.map(\.display)).count
         var apps = [pid_t:NSRunningApplication]()
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular { apps[app.processIdentifier] = app }
         let list = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
-        return list.compactMap { entry in
-            guard entry[kCGWindowLayer as String] as? Int == 0, let id = entry[kCGWindowNumber as String] as? CGWindowID,
+        let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+        // Only the list of what is in sight is known to be in order.
+        let order = Dictionary(front.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }.enumerated().map { ($1,$0) },uniquingKeysWith:min)
+        let ordinary = list.filter { $0[kCGWindowLayer as String] as? Int == 0 && ($0[kCGWindowOwnerPID as String] as? pid_t).map { apps[$0] != nil } == true }
+        let flags = flags(ordinary.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        let found = ordinary.compactMap { entry -> Win? in
+            guard let id = entry[kCGWindowNumber as String] as? CGWindowID,
                   let pid = entry[kCGWindowOwnerPID as String] as? pid_t, pid != own, let app = apps[pid],
                   entry[kCGWindowAlpha as String] as? Double != 0, let box = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation:box), bounds.width >= 100, bounds.height >= 60 else { return nil }
             let places = places(id).filter(known.contains)
             // A window on every desktop is listed where it can be seen.
-            guard let place = places.first(where:{ place in desks.contains { $0.id == place && $0.shown } }) ?? places.first else { return nil }
-            return Win(id:id,pid:pid,app:app.localizedName ?? "",title:(entry[kCGWindowName as String] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines),
-                       bounds:bounds,desk:place,path:app.bundleURL?.path ?? "")
+            guard let place = places.first(where:{ place in desks.contains { $0.id == place && $0.shown } }) ?? places.first, let desk = desks.first(where:{ $0.id == place }) else { return nil }
+            let title = (entry[kCGWindowName as String] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+            guard let state = state(flags?[id],seen:order[id] != nil,away:!desk.shown,hidden:app.isHidden,named:!titled || !title.isEmpty) else { return nil }
+            return Win(id:id,pid:pid,app:app.localizedName ?? "",title:title,bounds:bounds,desk:place,path:app.bundleURL?.path ?? "",
+                       bundle:app.bundleIdentifier ?? "",state:state,away:desk.shown ? "" : desk.title(displays))
         }
+        return found.enumerated().sorted { a,b in
+            let first = (a.element.state == .shown ? 0 : 1,order[a.element.id] ?? .max,a.offset), second = (b.element.state == .shown ? 0 : 1,order[b.element.id] ?? .max,b.offset)
+            return first < second
+        }.map(\.element)
     }
 }
 
@@ -124,29 +171,133 @@ enum Reach {
     /// Where a button of the title bar is.
     static func button(_ window: Win, _ name: String) -> CGRect? {
         guard let node = element(window) else { return nil }
-        var raw: CFTypeRef?, place: CFTypeRef?, extent: CFTypeRef?
+        var raw: CFTypeRef?
         guard AXUIElementCopyAttributeValue(node,name as CFString,&raw) == .success, let raw, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
-        let button = raw as! AXUIElement
-        guard AXUIElementCopyAttributeValue(button,kAXPositionAttribute as CFString,&place) == .success, AXUIElementCopyAttributeValue(button,kAXSizeAttribute as CFString,&extent) == .success,
-              let place, let extent, CFGetTypeID(place) == AXValueGetTypeID(), CFGetTypeID(extent) == AXValueGetTypeID() else { return nil }
-        var frame = CGRect.zero
-        guard AXValueGetValue(place as! AXValue,.cgPoint,&frame.origin), AXValueGetValue(extent as! AXValue,.cgSize,&frame.size), frame.width > 0 else { return nil }
+        return frame(raw as! AXUIElement).flatMap { $0.width > 0 ? $0 : nil }
+    }
+    /// Goes to a window, out of the Dock and to its desktop where it has to. False when it is closed.
+    @discardableResult
+    static func focus(_ window: Win) -> Bool {
+        guard Desks.holds(window.id) else { return false }
+        let app = NSRunningApplication(processIdentifier:window.pid)
+        if app?.isHidden == true { app?.unhide() }
+        if control, let node = element(window) {
+            lift(node)
+            app?.activate()
+        } else if !control, window.away.isEmpty, !window.path.isEmpty {
+            // Without the permission nothing puts one window before another. Opening the app shows its front one, where `raise` would give the keys to one that stays covered.
+            NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:window.path),configuration:NSWorkspace.OpenConfiguration())
+        } else { bring(window) }
+        return true
+    }
+    /// The way to a window its app does not tell of, as on a desktop that is not shown.
+    static func bring(_ window: Win) {
+        if !raise(window) { NSRunningApplication(processIdentifier:window.pid)?.activate() }
+        // The app tells of the window once its desktop is in view, and only then can it be put before the others.
+        if control { lift(window,tries:12) }
+    }
+    private static func lift(_ node: AXUIElement) {
+        if flag(node,kAXMinimizedAttribute) { AXUIElementSetAttributeValue(node,kAXMinimizedAttribute as CFString,kCFBooleanFalse) }
+        AXUIElementSetAttributeValue(node,kAXMainAttribute as CFString,kCFBooleanTrue)
+        AXUIElementPerformAction(node,kAXRaiseAction as CFString)
+    }
+    private static func lift(_ window: Win, tries: Int) {
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.1) {
+            // Whoever went on to another app in the meantime stays there.
+            if let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, front != window.pid, tries < 8 { return }
+            if let node = element(window) { lift(node) } else { lift(window,tries:tries-1) }
+        }
+    }
+    /// Asks the window server for one window of an app. That makes the app the one in use and gives the keys to the window, but leaves it where it lies among the others.
+    private static func raise(_ window: Win) -> Bool {
+        let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",RTLD_LAZY)
+        guard let find = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"GetProcessForPID"), let front = dlsym(library,"_SLPSSetFrontProcessWithOptions") else { return false }
+        var serial = ProcessSerialNumber()
+        guard unsafeBitCast(find,to:(@convention(c) (pid_t,UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus).self)(window.pid,&serial) == noErr else { return false }
+        guard unsafeBitCast(front,to:(@convention(c) (UnsafeMutablePointer<ProcessSerialNumber>,CGWindowID,UInt32) -> CGError).self)(&serial,window.id,0x200) == .success else { return false }
+        // That is for the app. Which of its windows takes the keys is told with a press and a release on that window, as window managers do.
+        if let post = dlsym(library,"SLPSPostEventRecordTo") {
+            var record = [UInt8](repeating:0,count:0xf8)
+            (record[0x04],record[0x3a]) = (0xf8,0x10)
+            for index in 0x20..<0x30 { record[index] = 0xff }
+            withUnsafeBytes(of:window.id) { for (index,byte) in $0.enumerated() { record[0x3c+index] = byte } }
+            for kind in [UInt8(1),2] {
+                record[0x08] = kind
+                _ = unsafeBitCast(post,to:(@convention(c) (UnsafeMutablePointer<ProcessSerialNumber>,UnsafeMutablePointer<UInt8>) -> CGError).self)(&serial,&record)
+            }
+        }
+        return true
+    }
+    private static func flag(_ node: AXUIElement, _ name: String) -> Bool {
+        var raw: CFTypeRef?
+        return AXUIElementCopyAttributeValue(node,name as CFString,&raw) == .success && (raw as? Bool) == true
+    }
+    /// The window that is typed into now, or the main one of the app in front.
+    static func current() -> AXUIElement? {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root,0.5)
+        for name in [kAXFocusedWindowAttribute,kAXMainWindowAttribute] {
+            var raw: CFTypeRef?
+            if AXUIElementCopyAttributeValue(root,name as CFString,&raw) == .success, let raw, CFGetTypeID(raw) == AXUIElementGetTypeID() { return (raw as! AXUIElement) }
+        }
+        return nil
+    }
+    /// From the top left corner of the first display.
+    static func frame(_ node: AXUIElement) -> CGRect? {
+        var place: CFTypeRef?, extent: CFTypeRef?, frame = CGRect.zero
+        guard AXUIElementCopyAttributeValue(node,kAXPositionAttribute as CFString,&place) == .success, AXUIElementCopyAttributeValue(node,kAXSizeAttribute as CFString,&extent) == .success,
+              let place, let extent, CFGetTypeID(place) == AXValueGetTypeID(), CFGetTypeID(extent) == AXValueGetTypeID(),
+              AXValueGetValue(place as! AXValue,.cgPoint,&frame.origin), AXValueGetValue(extent as! AXValue,.cgSize,&frame.size) else { return nil }
         return frame
     }
-    static func focus(_ window: Win) {
-        if control, let node = element(window) {
-            AXUIElementSetAttributeValue(node,kAXMainAttribute as CFString,kCFBooleanTrue)
-            AXUIElementPerformAction(node,kAXRaiseAction as CFString)
-        } else { raise(window) }
-        NSRunningApplication(processIdentifier:window.pid)?.activate()
+    /// Lays a window where it was asked to go. Nil when it is there, or the reason it is not.
+    static func lay(_ node: AXUIElement?, _ snap: Snap) -> String? {
+        guard control else { askControl(); return "창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요" }
+        guard let node, let now = frame(node) else { return "옮길 창이 없습니다" }
+        guard !flag(node,"AXFullScreen") else { return "전체 화면은 옮길 수 없습니다" }
+        let areas = NSScreen.screens.map(usable)
+        guard let wanted = snap.frame(now,areas) else { return "모니터가 하나뿐입니다" }
+        guard put(node,wanted), let new = frame(node) else { return "이 창은 옮길 수 없습니다" }
+        // An app may hold on to a least size, but the window has to be where it was sent.
+        return abs(new.minX-wanted.minX) <= max(20,new.width-wanted.width+2) && abs(new.minY-wanted.minY) <= max(20,new.height-wanted.height+2) ? nil : "이 창은 옮길 수 없습니다"
     }
-    /// Asks the window server to bring one window of an app forward. It goes to the desktop the window is on.
-    private static func raise(_ window: Win) {
-        let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",RTLD_LAZY)
-        guard let find = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"GetProcessForPID"), let front = dlsym(library,"_SLPSSetFrontProcessWithOptions") else { return }
-        var serial = ProcessSerialNumber()
-        guard unsafeBitCast(find,to:(@convention(c) (pid_t,UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus).self)(window.pid,&serial) == noErr else { return }
-        _ = unsafeBitCast(front,to:(@convention(c) (UnsafeMutablePointer<ProcessSerialNumber>,CGWindowID,UInt32) -> CGError).self)(&serial,window.id,0x200)
+    /// The size is set again at the new place, since macOS may have cut it to fit the old one.
+    private static func put(_ node: AXUIElement, _ frame: CGRect) -> Bool {
+        var point = frame.origin, size = frame.size
+        guard let place = AXValueCreate(.cgPoint,&point), let extent = AXValueCreate(.cgSize,&size) else { return false }
+        AXUIElementSetAttributeValue(node,kAXSizeAttribute as CFString,extent)
+        guard AXUIElementSetAttributeValue(node,kAXPositionAttribute as CFString,place) == .success else { return false }
+        AXUIElementSetAttributeValue(node,kAXSizeAttribute as CFString,extent)
+        return true
+    }
+    /// Presses the red button, so that the app can still ask about what is not saved. False when there is none to press.
+    static func close(_ window: Win) -> Bool {
+        guard control, let node = element(window) else { return false }
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node,kAXCloseButtonAttribute as CFString,&raw) == .success, let raw, CFGetTypeID(raw) == AXUIElementGetTypeID() else { return false }
+        return AXUIElementPerformAction(raw as! AXUIElement,kAXPressAction as CFString) == .success
+    }
+    /// The names of the windows of some apps, for when the list of the window server comes without. Asks every app, so not on the main thread.
+    static func titles(_ apps: [pid_t]) -> [CGWindowID:String] {
+        guard control, let number else { return [:] }
+        let lock = NSLock()
+        var all = [CGWindowID:String]()
+        // One app that does not answer must not hold back the others.
+        DispatchQueue.concurrentPerform(iterations:apps.count) { index in
+            let root = AXUIElementCreateApplication(apps[index])
+            AXUIElementSetMessagingTimeout(root,0.5)
+            var raw: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(root,kAXWindowsAttribute as CFString,&raw) == .success, let windows = raw as? [AXUIElement] else { return }
+            for window in windows {
+                var id: CGWindowID = 0, title: CFTypeRef?
+                AXUIElementSetMessagingTimeout(window,0.5)
+                guard number(window,&id) == .success, AXUIElementCopyAttributeValue(window,kAXTitleAttribute as CFString,&title) == .success, let title = title as? String, !title.isEmpty else { continue }
+                lock.lock(); all[id] = title; lock.unlock()
+            }
+        }
+        return all
     }
     /// The same place on another display, made smaller only when it would not fit.
     static func fit(_ bounds: CGRect, from: CGRect, to: CGRect) -> CGRect {
@@ -192,6 +343,64 @@ enum Reach {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A place for a window on its display.
+enum Snap: String, CaseIterable {
+    case left, right, top, bottom, full, middle, next
+    private var words: (String,String,[String]) {
+        switch self {
+        case .left: return ("왼쪽 절반으로","rectangle.lefthalf.filled",["왼쪽으로 창 옮기기","Left Half"])
+        case .right: return ("오른쪽 절반으로","rectangle.righthalf.filled",["오른쪽으로 창 옮기기","Right Half"])
+        case .top: return ("위쪽 절반으로","rectangle.tophalf.filled",["위로 창 옮기기","Top Half"])
+        case .bottom: return ("아래쪽 절반으로","rectangle.bottomhalf.filled",["아래로 창 옮기기","Bottom Half"])
+        case .full: return ("화면에 꽉 차게","rectangle.fill",["최대화","크게 창 키우기","Maximize"])
+        case .middle: return ("화면 가운데로","rectangle.center.inset.filled",["가운데로 창 옮기기","Center"])
+        case .next: return ("다음 모니터로","display.2",["다른 모니터로 창 옮기기","Next Display"])
+        }
+    }
+    var symbol: String { words.1 }
+    var entry: Entry {
+        let (name,symbol,others) = words
+        return Entry(id:"snap:"+rawValue,kind:.command,title:name,detail:"쓰던 창 옮기기",icon:.symbol(symbol),action:.snap(self),fields:([name] + others).map(Field.init))
+    }
+    /// Where the window goes, on the display it lies on for the most part. Nil when there is no other display.
+    func frame(_ window: CGRect, _ displays: [CGRect]) -> CGRect? {
+        func shared(_ area: CGRect) -> CGFloat { let both = area.intersection(window); return both.isNull ? 0 : both.width*both.height }
+        func far(_ area: CGRect) -> CGFloat { hypot(area.midX-window.midX,area.midY-window.midY) }
+        guard let here = displays.indices.max(by:{ (shared(displays[$0]),-far(displays[$0])) < (shared(displays[$1]),-far(displays[$1])) }) else { return nil }
+        let area = displays[here], half = CGSize(width:(area.width/2).rounded(.down),height:(area.height/2).rounded(.down))
+        switch self {
+        case .left: return CGRect(x:area.minX,y:area.minY,width:half.width,height:area.height)
+        case .right: return CGRect(x:area.minX+half.width,y:area.minY,width:area.width-half.width,height:area.height)
+        case .top: return CGRect(x:area.minX,y:area.minY,width:area.width,height:half.height)
+        case .bottom: return CGRect(x:area.minX,y:area.minY+half.height,width:area.width,height:area.height-half.height)
+        case .full: return area
+        case .middle:
+            let size = CGSize(width:min(window.width,area.width),height:min(window.height,area.height))
+            return CGRect(x:(area.midX-size.width/2).rounded(),y:(area.midY-size.height/2).rounded(),width:size.width,height:size.height)
+        case .next: return displays.count > 1 ? Reach.fit(window,from:area,to:displays[(here+1)%displays.count]) : nil
+        }
+    }
+}
+
+/// The windows of other apps, for the search.
+enum OpenWindows {
+    /// Answers at once, and a second time when names were missing and the apps could tell them.
+    static func read(_ done: @escaping ([Win]) -> Void) {
+        let all = Desks.windows(Desks.read()), bare = Set(all.filter { $0.title.isEmpty }.map(\.pid))
+        done(all)
+        guard Reach.control, !bare.isEmpty else { return }
+        DispatchQueue.global(qos:.userInitiated).async {
+            let names = Reach.titles(Array(bare))
+            let named = all.map { window -> Win in
+                var window = window
+                if window.title.isEmpty, let name = names[window.id] { window.title = name.trimmingCharacters(in:.whitespacesAndNewlines) }
+                return window
+            }
+            if named != all { DispatchQueue.main.async { done(named) } }
         }
     }
 }

@@ -7,7 +7,7 @@ enum Demo {
         .app(name,others + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:URL(fileURLWithPath:path))
     }
     static func catalog() -> [Entry] {
-        Catalog.commands + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
+        Catalog.commands + Catalog.snaps + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
          app("계산기","com.apple.calculator","/System/Applications/Calculator.app",["Calculator"]),app("캘린더","com.apple.iCal","/System/Applications/Calendar.app",["Calendar"]),
          app("Google Chrome","com.google.Chrome","/Applications/Google Chrome.app",["Chrome"]),app("시스템 설정","com.apple.systempreferences","/System/Applications/System Settings.app",["System Settings"]),
          app("Visual Studio Code","com.microsoft.VSCode","/Applications/Visual Studio Code.app",["Code"]),app("DachsDeck","com.bananapanya.dachsdeck","/Applications/DachsDeck.app"),
@@ -46,6 +46,19 @@ enum Demo {
         model.outside = outside()
         model.use(catalog())
         return model
+    }
+    /// The height that the search takes when nothing holds it back.
+    static func tall(_ model: RunModel) -> CGFloat {
+        NSHostingController(rootView:RootView(model:model,live:false)).sizeThatFits(in:CGSize(width:RootView.width,height:1)).height
+    }
+    /// Three windows of one app, one of them in the Dock and one on another desktop, and one of another.
+    static func windows() -> [Win] {
+        func win(_ id: CGWindowID, _ app: String, _ bundle: String, _ title: String, _ path: String, _ state: Win.State = .shown, _ away: String = "") -> Win {
+            Win(id:id,pid:pid_t(id/10),app:app,title:title,bounds:CGRect(x:100,y:80,width:900,height:640),desk:away.isEmpty ? 1 : 5,path:path,bundle:bundle,state:state,away:away)
+        }
+        let code = "/Applications/Visual Studio Code.app", chrome = "/Applications/Google Chrome.app"
+        return [win(11,"Visual Studio Code","com.microsoft.VSCode","Model.swift — dachsrun",code),win(21,"Google Chrome","com.google.Chrome","닥스훈트 산책 코스",chrome),
+                win(12,"Visual Studio Code","com.microsoft.VSCode","기획서.md — dachshouse",code,.shown,"데스크탑 2"),win(13,"Visual Studio Code","com.microsoft.VSCode","",code,.docked)]
     }
     /// Made-up copies, newest first, kept in memory on a clipboard of their own.
     static func clips(on: Bool = true) -> ClipModel {
@@ -165,8 +178,13 @@ enum Demo {
         for _ in 0..<3 { model.search("크롬"); model.run() }
         model.search("메모"); model.run()
         search("","Usual")
-        model.readOpen = { ["com.google.Chrome","com.apple.Safari","com.bananapanya.dachsdeck","com.apple.iCal"] }
+        model.readOpen = { ["com.microsoft.VSCode","com.google.Chrome","com.apple.Safari","com.bananapanya.dachsdeck","com.apple.iCal"].map { OpenApp(bundle:$0) } }
         model.show(); panel.fit(model.shown.count); save("Open",panel)
+        model.readWindows = { $0(windows()) }
+        model.show(); panel.fit(model.shown.count); save("Windows",panel)
+        search("vsc","WindowsFound"); model.selected = 1; model.toggleMenu(); panel.fit(model.menu?.count ?? 0,menu:true); save("WindowActs",panel)
+        search("기획서","WindowByName"); search("100일 뒤","Date"); search("절반","Snaps")
+        model.readWindows = { _ in }
         let chrome = "/Applications/Google Chrome.app"
         model.readTabs = { $0([Tab(title:"닥스훈트 산책 코스 - 네이버 블로그",browser:"Google Chrome",path:chrome,current:true),Tab(title:"크롬 확장 프로그램 문서",browser:"Google Chrome",path:chrome),
                                Tab(title:"강아지 산책 시간",browser:"Safari",path:"/Applications/Safari.app")],true) }

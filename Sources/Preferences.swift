@@ -112,6 +112,8 @@ struct Preferences: Codable, Equatable {
     var files = true
     /// Look for tabs of the open browsers as well.
     var tabs = true
+    /// List the windows of an open app under it when it has several.
+    var unfolds = true
     /// The browser that opens addresses, by bundle identifier. Empty leaves it to macOS.
     var browser = ""
     /// Open them in a private window.
@@ -153,6 +155,7 @@ struct Preferences: Codable, Equatable {
         learns = value(.learns,learns)
         files = value(.files,files)
         tabs = value(.tabs,tabs)
+        unfolds = value(.unfolds,unfolds)
         browser = value(.browser,browser)
         secret = value(.secret,secret)
         asks = value(.asks,asks)

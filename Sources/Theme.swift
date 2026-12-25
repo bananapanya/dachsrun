@@ -348,10 +348,12 @@ private struct Frosted: NSViewRepresentable {
 
 /// A line between two parts. It takes one point, whatever the theme draws.
 struct Rule: View {
+    /// The room it takes, which a window has to count in its height.
+    static let room: CGFloat = 1
     var upright = false
     var body: some View {
         let thick: CGFloat = Theme.skin == .pixel ? 2 : 1
-        Color.clear.frame(width:upright ? 1 : nil,height:upright ? nil : 1)
+        Color.clear.frame(width:upright ? Self.room : nil,height:upright ? nil : Self.room)
             .overlay { Rectangle().fill(Color.line.opacity(Theme.skin == .pixel ? 0.55 : 1)).frame(width:upright ? thick : nil,height:upright ? nil : thick) }
             .accessibilityHidden(true)
     }

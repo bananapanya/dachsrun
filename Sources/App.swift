@@ -27,8 +27,9 @@ final class RunPanel: NSPanel {
         contentView = view
     }
     /// The search field stays where it is while the list below it grows and shrinks. A menu is the acts of one row.
+    /// A list that is longer than the settings allow scrolls.
     func fit(_ rows: Int, menu: Bool = false) {
-        let height = RootView.height(rows,menu), width = RootView.width
+        let height = RootView.height(menu ? rows : min(rows,model.prefs.rows),menu), width = RootView.width
         guard frame.height != height || frame.width != width else { return }
         // A window that changes its size stays centred where it was.
         setFrame(CGRect(x:round(frame.midX-width/2),y:frame.maxY-height,width:width,height:height),display:true)
@@ -127,6 +128,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     static func main() {
         let app = NSApplication.shared, delegate = DachsRun()
+        if CommandLine.arguments.contains("--stand") { Checks.stand(); return }
         app.setActivationPolicy(.accessory)
         app.mainMenu = editingMenu()
         app.delegate = delegate
@@ -165,6 +167,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.look = Outside.read
         model.readTabs = Tabs.read
         model.readOpen = OpenApps.read
+        model.readWindows = OpenWindows.read
         Theme.use(model.prefs)
         model.changed = { [weak self] old in self?.apply(old) }
         model.choosingKey = { [weak self] choosing in
@@ -195,7 +198,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         spread = OverviewPanel(overview)
         spread.delegate = self
         overview.close = { [weak self] in self?.hideWindows() }
-        overview.focus = { Reach.focus($0) }
+        overview.focus = { [weak self] in self?.go($0) }
         watchingWindows = overview.$spread.sink { [weak self] in self?.spread.fit($0) }
         overview.turned = { [weak self] in
             guard let self else { return }
@@ -219,9 +222,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                       marked:(editor?.selectedRange().length ?? 0) > 0) ? nil : event
             }
             guard self.panel.isVisible, event.window === self.panel else { return event }
-            let editor = self.panel.firstResponder as? NSTextView
+            let editor = self.panel.firstResponder as? NSTextView, range = editor?.selectedRange() ?? NSRange()
             return self.model.key(Int(event.keyCode),event.modifierFlags,composing:editor?.hasMarkedText() == true,repeated:event.isARepeat,
-                                  marked:(editor?.selectedRange().length ?? 0) > 0) ? nil : event
+                                  marked:range.length > 0,ended:range.length == 0 && range.location >= (editor?.string.utf16.count ?? 0)) ? nil : event
         }
         NSApp.appearance = model.prefs.look.appearance
         makeItem()
@@ -306,6 +309,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func act(_ entry: Entry, _ how: Act) {
         if let errand = model.outside.errand(entry,how,model.prefs) { run(errand); return }
         if how == .nick { model.nickname(entry); return }
+        if case .window(let window) = entry.action, how != .open { arrange(window,how); return }
         if how != .open {
             switch (how,entry.file) {
             case (.reveal,let url?): NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -313,7 +317,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case (.path,let url?): copy(url.path,"경로를 복사했습니다")
             case (.quit,let url?):
                 let open = Self.running(url)
-                toast(!open.isEmpty && open.allSatisfy { $0.terminate() } ? "‘\(entry.title)’ 종료했습니다" : "‘\(entry.title)’ 종료하지 못했습니다")
+                // The app may still ask about what is not saved, and stay.
+                toast(!open.isEmpty && open.allSatisfy { $0.terminate() } ? "‘\(entry.title)’에 종료를 요청했습니다" : "‘\(entry.title)’ 종료하지 못했습니다")
             case (.copy,let url?):
                 // As Finder copies it: the file for a folder, its name for a text.
                 let item = NSPasteboardItem()
@@ -346,6 +351,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .update: checkUpdates()
         case .leave: NSApp.terminate(nil)
         case .tab(let tab): if !tab.show() { toast("그 탭으로 가지 못했습니다. 이미 닫혔을 수 있습니다") }
+        case .window(let window): go(window)
+        case .snap(let snap): if let problem = Reach.lay(Reach.current(),snap) { toast(problem) }
         case .looks: model.pane = .look; showSettings()
         case .skin(let skin): model.prefs.skin = skin; toast("‘\(skin.name)’ 테마로 바꿨습니다")
         case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(look == .dark ? "로" : "으로") 바꿨습니다")
@@ -355,8 +362,10 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSPasteboard.general.clearContents()
         toast(NSPasteboard.general.setString(text,forType:.string) ? done : "복사하지 못했습니다")
     }
+    /// By its identifier, as the list knows it: Safari runs from another place than the one it is found at.
     private static func running(_ url: URL) -> [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path }
+        let bundle = Bundle(url:url)?.bundleIdentifier
+        return NSWorkspace.shared.runningApplications.filter { app in bundle.map { $0 == app.bundleIdentifier } ?? (app.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path) }
     }
     private func open(_ url: URL) { if !NSWorkspace.shared.open(url) { toast("열지 못했습니다") } }
     /// Opens an address or a question where it was worked out to go. A private window is asked of the browser as it is started.
@@ -391,6 +400,24 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: - Windows
 
+    private func go(_ window: Win) {
+        if window.state == .docked, !Reach.control { Reach.askControl(); toast("최소화한 창을 꺼내려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요"); return }
+        if !Reach.focus(window) { toast("‘\(window.name)’ 창은 이미 닫혔습니다") }
+        else if !Reach.control { toast("고른 창을 맨 앞에 놓으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요") }
+    }
+    /// Puts a window somewhere and goes to it, or closes it.
+    private func arrange(_ window: Win, _ how: Act) {
+        guard Reach.control else { Reach.askControl(); toast("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요"); return }
+        guard let snap = how.snap else {
+            if how == .shut, !Reach.close(window) { toast("‘\(window.name)’ 창을 닫지 못했습니다") }
+            return
+        }
+        guard Reach.focus(window) else { toast("‘\(window.name)’ 창은 이미 닫혔습니다"); return }
+        // A window on its way out of the Dock takes no new place yet.
+        DispatchQueue.main.asyncAfter(deadline:.now()+(window.state == .shown ? 0 : 0.6)) { [weak self] in
+            if let problem = Reach.lay(Reach.element(window),snap) { self?.toast(problem) }
+        }
+    }
     private func toggle() { if panel.isVisible { hide() } else { show() } }
     private func show() {
         hideClips()
@@ -402,7 +429,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in self?.panel.focusSearch() }
     }
-    private func hide() { if panel.isVisible { panel.orderOut(nil); model.forgetTabs() } }
+    private func hide() { if panel.isVisible { panel.orderOut(nil); model.forget() } }
     func windowDidResignKey(_ notification: Notification) { if notification.object as? NSWindow === panel { hide() }
         if notification.object as? NSWindow === spread { hideWindows() }
         if notification.object as? NSWindow === clipPanel { hideClips() }

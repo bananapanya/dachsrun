@@ -3,18 +3,24 @@ import Carbon.HIToolbox
 
 /// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
 enum Act: String, CaseIterable {
-    case open, reveal, look, copy, path, secret, other, quit, nick, menu, settings
-    static let editable = allCases.filter { $0 != .open }
+    case open, fold, reveal, look, copy, path, secret, other, left, right, full, shut, quit, nick, menu, settings
+    /// ↩ opens, and → and ← unfold and fold.
+    static let editable = allCases.filter { ![.open,.fold].contains($0) }
 
     var name: String {
         switch self {
         case .open: return "열기"
+        case .fold: return "창 펼치기"
         case .reveal: return "Finder에서 보기"
         case .look: return "훑어보기"
         case .copy: return "복사"
         case .path: return "경로 복사"
         case .secret: return "시크릿 창에서 열기"
         case .other: return "앱과 웹 바꿔 열기"
+        case .left: return "왼쪽 절반에 놓기"
+        case .right: return "오른쪽 절반에 놓기"
+        case .full: return "화면에 꽉 차게 놓기"
+        case .shut: return "창 닫기"
         case .quit: return "앱 종료"
         case .nick: return "별명 짓기"
         case .menu: return "동작 메뉴"
@@ -24,18 +30,25 @@ enum Act: String, CaseIterable {
     var symbol: String {
         switch self {
         case .open: return "return"
+        case .fold: return "macwindow.on.rectangle"
         case .reveal: return "folder"
         case .look: return "eye"
         case .copy: return "doc.on.doc"
         case .path: return "link"
         case .secret: return "eye.slash"
         case .other: return "arrow.left.arrow.right"
+        case .left: return Snap.left.symbol
+        case .right: return Snap.right.symbol
+        case .full: return Snap.full.symbol
+        case .shut: return "xmark.square"
         case .quit: return "xmark.circle"
         case .nick: return "character.cursor.ibeam"
         case .menu: return "ellipsis.circle"
         case .settings: return "gearshape"
         }
     }
+    /// Where a window is put, for the acts that put it somewhere.
+    var snap: Snap? { [.left:Snap.left,.right:.right,.full:.full][self] }
     /// The keys other apps use for the same thing: Finder and Spotlight for the first four, Raycast for ⌘K.
     var standard: Shortcut {
         switch self {
@@ -47,7 +60,7 @@ enum Act: String, CaseIterable {
         // Next to ⇧⌘N, which opens such a window in the browsers themselves.
         case .secret: return Shortcut(code:kVK_Return,flags:cmdKey | shiftKey)
         case .other: return Shortcut(code:kVK_Return,flags:cmdKey | optionKey)
-        case .quit, .nick: return .off
+        case .fold, .left, .right, .full, .shut, .quit, .nick: return .off
         case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
         case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
         }
@@ -66,10 +79,11 @@ extension Entry {
     var verb: String {
         switch action {
         case .copy: return "결과 복사"
-        case .power, .update, .leave: return "실행"
+        case .power, .update, .leave, .snap: return "실행"
         case .ask: return "묻기"
         case .skin, .look: return "바꾸기"
         case .tab: return "탭으로 이동"
+        case .window: return "창으로 이동"
         default: return kind == .web ? "검색" : "열기"
         }
     }
@@ -82,9 +96,11 @@ extension Entry {
         }
     }
     /// Every act that makes sense here, the one for ↩ first. A private window only where the browser has one, the other of app and web only where both are.
-    func acts(running: Bool = false, hides: Bool = false, both: Bool = false) -> [Act] {
+    func acts(running: Bool = false, hides: Bool = false, both: Bool = false, folds: Bool = false) -> [Act] {
         switch action {
-        case .app: return [.open,.reveal,.copy,.path,.nick] + (running ? [.quit] : [])
+        // Nothing but going there can be done with a window on a desktop that is not shown.
+        case .window(let window): return [.open] + (window.away.isEmpty ? [.left,.right,.full,.shut] : [])
+        case .app: return [.open] + (folds ? [.fold] : []) + [.reveal,.copy,.path,.nick] + (running ? [.quit] : [])
         case .file: return [.open,.reveal,.look,.copy,.path]
         case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link || kind == .spot ? [.copy,.nick] : [])
         case .ask: return [.open] + (both ? [.other] : []) + (hides ? [.secret] : [])

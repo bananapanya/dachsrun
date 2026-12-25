@@ -21,7 +21,7 @@ final class RunModel: ObservableObject {
     @Published var prefs: Preferences { didSet {
         guard prefs != oldValue else { return }
         prefs.save(store)
-        if prefs.nicks != oldValue.nicks || prefs.spots != oldValue.spots { catalog = prefs.own(installed) }
+        if prefs.nicks != oldValue.nicks || prefs.spots != oldValue.spots { gather() }
         changed(oldValue)
         refresh()
     } }
@@ -40,8 +40,13 @@ final class RunModel: ObservableObject {
     /// The tabs of the open browsers, read once each time the search opens and something is typed.
     private var tabs = [Entry]()
     private var tabsRead = false, tabsTurn = 0
-    /// The apps that were open when the search was, by bundle identifier.
-    @Published private(set) var open = [String]()
+    /// The apps that were open when the search was.
+    @Published private(set) var open = [OpenApp]()
+    /// Their windows, the front one first. Read when the search opens, and forgotten when it closes.
+    @Published private(set) var windows = [Win]()
+    private var windowsTurn = 0
+    /// The apps that were folded or unfolded by hand since the search opened.
+    private var turned = [String:Bool]()
 
     var close: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -56,7 +61,9 @@ final class RunModel: ObservableObject {
     var find: (String,@escaping ([Entry]) -> Void) -> Void = { _,_ in }
     /// Reads the tabs and answers later, on the main thread, with whether all of them are in.
     var readTabs: (@escaping ([Tab],Bool) -> Void) -> Void = { _ in }
-    var readOpen: () -> [String] = { [] }
+    var readOpen: () -> [OpenApp] = { [] }
+    /// Reads the windows and answers on the main thread, more than once when their names come later.
+    var readWindows: (@escaping ([Win]) -> Void) -> Void = { _ in }
     /// Whether the app at this place is open, and so can be quit.
     var running: (URL) -> Bool = { _ in false }
 
@@ -70,8 +77,16 @@ final class RunModel: ObservableObject {
 
     func show() {
         text = ""
-        forgetTabs()
+        forget()
+        turned = [:]
         open = readOpen()
+        gather()
+        let turn = windowsTurn
+        readWindows { [weak self] found in
+            guard let self, self.windowsTurn == turn, found != self.windows else { return }
+            self.windows = found
+            self.relist()
+        }
         refresh()
         load()
     }
@@ -96,13 +111,18 @@ final class RunModel: ObservableObject {
             self.relist()
         }
     }
-    /// One letter names too many tabs, and a sum none.
-    private var seeksTabs: Bool {
+    /// One letter names too many tabs and windows, and a sum none.
+    private var names: Bool {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        return prefs.tabs && Search.normalize(typed).count >= 2 && Calc.value(typed) == nil && Units.read(typed) == nil
+        return Search.normalize(typed).count >= 2 && Calc.value(typed) == nil && Units.read(typed) == nil
+    }
+    /// Windows to be found by their own name. Those of an app that is found itself are under that, and a browser's are known by their tabs.
+    private func rooms(_ apps: [String]) -> [Entry] {
+        let apps = Set(apps), read = prefs.tabs ? Set(tabs.compactMap { entry -> pid_t? in if case .tab(let tab) = entry.action { return tab.pid } else { return nil } }) : []
+        return windows.filter { !$0.title.isEmpty && !apps.contains("app:" + $0.bundle) && !read.contains($0.pid) }.map { $0.entry() }
     }
     private func seekTabs() {
-        guard seeksTabs, !tabsRead else { return }
+        guard prefs.tabs, names, !tabsRead else { return }
         tabsRead = true
         let turn = tabsTurn
         readTabs { [weak self] found,complete in
@@ -114,13 +134,44 @@ final class RunModel: ObservableObject {
             self.relist()
         }
     }
-    /// Their names are not kept once the search is closed.
-    func forgetTabs() {
+    /// The names of tabs and windows are not kept once the search is closed.
+    func forget() {
         tabsTurn += 1
         tabsRead = false
         tabs = []
+        windowsTurn += 1
+        windows = []
     }
-    func isOpen(_ entry: Entry) -> Bool { entry.kind == .app && open.contains(String(entry.id.dropFirst("app:".count))) }
+    private func bundle(_ entry: Entry) -> String? { entry.kind == .app ? String(entry.id.dropFirst("app:".count)) : nil }
+    func isOpen(_ entry: Entry) -> Bool { bundle(entry).map { bundle in open.contains { $0.bundle == bundle } } ?? false }
+
+    // MARK: - The windows of an app
+
+    /// The windows of the app in this row.
+    func windows(_ entry: Entry) -> [Win] { bundle(entry).map { bundle in windows.filter { $0.bundle == bundle } } ?? [] }
+    /// One window is what the app itself opens, so only several are worth a row each.
+    func folds(_ entry: Entry) -> Bool { windows(entry).count > 1 }
+    /// Whether they are listed under it now.
+    func unfolded(_ entry: Entry) -> Bool { shown.contains { $0.under == entry.id } }
+    /// The app the chosen row belongs to: the row itself, or the one a window is listed under.
+    private var head: Entry? { chosen.flatMap { row in row.under.map { id in shown.first { $0.id == id } } ?? (row.kind == .app ? row : nil) } }
+    func fold(_ entry: Entry) {
+        guard folds(entry) else { return }
+        turned[entry.id] = !unfolded(entry)
+        refresh()
+        selected = shown.firstIndex { $0.id == entry.id } ?? 0
+    }
+    /// Puts the windows of an app under its row. With something typed only the first row opens by itself, so that the others stay in reach.
+    private func unfold(_ list: [Entry]) -> [Entry] {
+        let wide = Set(list.enumerated().filter { index,entry in folds(entry) && turned[entry.id] ?? (prefs.unfolds && (query.isEmpty || index == 0)) }.map(\.element.id))
+        guard !wide.isEmpty else { return list }
+        return list.flatMap { entry -> [Entry] in
+            // A window that was found by its name is not listed twice.
+            if case .window(let window) = entry.action, wide.contains("app:" + window.bundle) { return [] }
+            guard wide.contains(entry.id) else { return [entry] }
+            return [entry] + windows(entry).enumerated().map { $1.entry(under:entry,$0+1) }
+        }
+    }
     /// Reads the installed apps again now and then, away from the main thread. The search uses the last list until then.
     func load(after age: Double = 60) {
         guard !scanning, Date().timeIntervalSince(scanned) > age else { return }
@@ -139,8 +190,13 @@ final class RunModel: ObservableObject {
     }
     func use(_ found: [Entry]) {
         installed = found
-        catalog = prefs.own(found)
+        gather()
         relist()
+    }
+    /// What is installed, and the open apps that lie elsewhere: one that was just built, or one inside another app.
+    private func gather() {
+        let known = Set(installed.map(\.id))
+        catalog = prefs.own(installed + open.filter { !known.contains("app:" + $0.bundle) }.compactMap(\.entry))
     }
     /// A row that was chosen by hand stays chosen when the list is made again under it, and so do the acts on show.
     /// The first row was chosen by nobody, so whatever comes first takes its place.
@@ -155,15 +211,18 @@ final class RunModel: ObservableObject {
         query = Query(text)
         // Files that still fit stay until the new ones are in, so that the list does not blink at every letter.
         filed = seeks ? filed.filter { Rank.score(query,$0.fields) != nil } : []
-        shown = query.isEmpty ? usual() : found()
+        shown = unfold(query.isEmpty ? usual() : found())
         selected = 0
         menu = nil
     }
     private func usual(_ now: Date = Date()) -> [Entry] {
         let often = !prefs.learns ? [] : catalog.map { ($0,habits.weight($0.id,now:now)) }.filter { $0.1 > 0.05 }.sorted { $0.1 > $1.1 }.prefix(5).map(\.0)
-        // What is open fills the rest.
+        // All that is open follows. What does not fit is further down.
         let known = Set(often.map(\.id)), apps = Dictionary(catalog.filter { $0.kind == .app }.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
-        return Array((often + open.compactMap { apps["app:" + $0] }.filter { !known.contains($0.id) }).prefix(most))
+        var rest = open.compactMap { app in apps["app:" + app.bundle].map { ($0,app.front) } }.filter { !known.contains($0.0.id) }
+        // The app in use comes last, as nobody goes where they are. With several windows there is somewhere to go, so it is next to the first.
+        if let place = rest.firstIndex(where:{ $0.1 && folds($0.0) }) { let one = rest.remove(at:place); rest.insert(one,at:min(1,rest.count)) }
+        return often + rest.map(\.0)
     }
     private func found(_ now: Date = Date()) -> [Entry] {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -175,7 +234,8 @@ final class RunModel: ObservableObject {
         }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.title.localizedStandardCompare($1.0.title) == .orderedAscending }
         // The name of a place that is searched, and what to look for there.
         var list = prefs.spots.compactMap { $0.entry(typed) }
-        if let amount = Units.entry(typed) { list.append(amount) }
+        if let day = Dates.entry(typed,now:now) { list.append(day) }
+        else if let amount = Units.entry(typed) { list.append(amount) }
         else if let value = Calc.value(typed) {
             let korean = Calc.korean(value)
             list.append(Entry(id:"sum",kind:.sum,title:Calc.show(value),detail:korean ?? "계산 결과",icon:.symbol("equal"),action:.copy(Calc.show(value,grouped:false))))
@@ -183,7 +243,8 @@ final class RunModel: ObservableObject {
         let link = Address.entry(typed)
         // Safari.app is an address in form, but it names an app here.
         if let link, near.isEmpty { list.append(link) }
-        let pages = !seeksTabs ? [] : tabs.compactMap { tab in Rank.score(query,tab.fields).map { (tab,$0) } }.enumerated()
+        // Only the first apps are sure to have a row, so the windows of the others stay in.
+        let pages = ((prefs.tabs ? tabs : []) + rooms(near.prefix(max(1,most-6)).map(\.0.id))).compactMap { page in names ? Rank.score(query,page.fields).map { (page,$0) } : nil }.enumerated()
             .sorted { ($1.element.1,$0.offset) < ($0.element.1,$1.offset) }.map(\.element.0)
         // One place to look further and one to ask, or all of them when nothing here fits.
         let engines = [prefs.engine] + (near.isEmpty && list.isEmpty && filed.isEmpty && pages.isEmpty && link == nil ? Engine.allCases.filter { $0 != prefs.engine } : [])
@@ -202,7 +263,7 @@ final class RunModel: ObservableObject {
     var chosen: Entry? { shown.indices.contains(selected) ? shown[selected] : nil }
     func acts(_ entry: Entry) -> [Act] {
         switch entry.action {
-        case .app(let url): return entry.acts(running:running(url))
+        case .app(let url): return entry.acts(running:running(url),folds:folds(entry))
         // While private windows are the usual ones, the same key opens an ordinary one, whatever the browser.
         case .open: return entry.acts(hides:outside.hides(prefs) || prefs.secret)
         case .ask(let who,_): return entry.acts(hides:outside.hides(prefs) || prefs.secret,both:outside.helpers[who] != nil)
@@ -211,6 +272,7 @@ final class RunModel: ObservableObject {
     }
     /// What an act is called on this row, as it would turn out now.
     func name(_ act: Act, _ entry: Entry) -> String {
+        if act == .fold { return unfolded(entry) ? "창 접기" : "창 펼치기" }
         if act == .nick, entry.kind == .link { return "바로가기에 추가" }
         if act == .nick, entry.kind == .spot { return "바로가기 고치기" }
         guard let errand = outside.errand(entry,act,prefs) else { return act == .open ? entry.verb : act.name }
@@ -231,6 +293,7 @@ final class RunModel: ObservableObject {
         let entry = shown[index]
         // A setting has no place in Finder, and a sum nothing to look at.
         guard acts(entry).contains(how) else { return }
+        if how == .fold { fold(entry); return }
         // Sums, files and what is looked up on the web are not kept, nor a place that is opened in a private window.
         if prefs.learns, how == .open, entry.nameable || (entry.kind == .spot && !prefs.secret) {
             habits.note(entry.id,text)
@@ -285,15 +348,15 @@ final class RunModel: ObservableObject {
         prefs.spots.append(spot)
         naming = spot.id
     }
-    func forget() {
+    func forgetHabits() {
         habits = Habits()
         habits.save(store)
         refresh()
     }
 
     /// True when the key was used. While a syllable is open, plain keys belong to the input method first.
-    /// Marked says that letters are selected in the field.
-    func key(_ code: Int, _ flags: NSEvent.ModifierFlags, composing: Bool = false, repeated: Bool = false, marked: Bool = false) -> Bool {
+    /// Marked says that letters are selected in the field, and ended that the insertion point is behind the last one.
+    func key(_ code: Int, _ flags: NSEvent.ModifierFlags, composing: Bool = false, repeated: Bool = false, marked: Bool = false, ended: Bool = true) -> Bool {
         let held = flags.intersection([.command,.option,.control,.shift])
         if held == .command, menu == nil {
             let numbers = [kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,kVK_ANSI_5,kVK_ANSI_6,kVK_ANSI_7,kVK_ANSI_8,kVK_ANSI_9]
@@ -315,6 +378,14 @@ final class RunModel: ObservableObject {
         switch (code,held) {
         case (kVK_DownArrow,[]), (kVK_Tab,[]): step(1)
         case (kVK_UpArrow,[]), (kVK_Tab,.shift): step(-1)
+        // At the end of the text → has nowhere to go, so it opens the row.
+        case (kVK_RightArrow,[]):
+            guard menu == nil, ended, let entry = chosen, folds(entry), !unfolded(entry) else { return false }
+            fold(entry)
+        // ← moves in the text, unless the list was the last thing used.
+        case (kVK_LeftArrow,[]):
+            guard menu == nil, let entry = head, unfolded(entry), text.isEmpty || chosen?.under != nil || turned[entry.id] == true else { return false }
+            fold(entry)
         case (kVK_Return,[]), (kVK_ANSI_KeypadEnter,[]):
             guard !repeated else { break }
             if let menu { run(as:menu[picked]) } else { run() }
@@ -338,5 +409,14 @@ enum Pane: String, CaseIterable {
         case .clips: return "클립보드"
         case .update: return "업데이트"
         }
+    }
+}
+
+extension Win {
+    /// The row that goes there: under its app, or found by its own name.
+    func entry(under app: Entry? = nil, _ number: Int = 0) -> Entry {
+        let detail = app != nil ? note : self.app + " · " + (note.isEmpty ? "창" : note)
+        return Entry(id:"window:\(id)",kind:.window,title:title.isEmpty ? app == nil ? self.app : "창 \(number)" : title,detail:detail,
+                     icon:app == nil ? .file(path) : .symbol("macwindow"),action:.window(self),fields:[Field(title)],under:app?.id)
     }
 }
