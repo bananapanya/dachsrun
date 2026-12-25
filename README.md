@@ -1,8 +1,18 @@
 # DachsRun · 닥스런
 
-한글로 대충 쳐도 앱, 파일, 설정을 찾아 여는 macOS 메뉴 막대 앱입니다. macOS 14 이상에서 씁니다. 개발 중이라 아직 배포본이 없습니다.
+한글로 대충 쳐도 앱, 파일, 설정을 찾아 여는 macOS 메뉴 막대 앱입니다. macOS 14 이상에서 씁니다.
 
 A launcher for the macOS menu bar that finds apps, files and settings from a few letters, with window placement, a clipboard history, snippets and scripts. The app is in Korean and English and follows the language of macOS.
+
+## 설치
+
+1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.1.0/DachsRun-0.1.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
+2. DachsRun을 열면 처음 안내가 나옵니다. 그다음부터는 **⌥Space**로 엽니다.
+3. 창 옮기기, 바로 붙여넣기, 브라우저 탭 찾기를 쓰려면 처음 안내에서 권한을 허용하세요. 없어도 앱, 파일, 설정 검색과 계산은 됩니다.
+
+Mac을 켤 때마다 쓰려면 설정에서 **로그인 시 자동 실행**을 켜세요.
+
+To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.1.0/DachsRun-0.1.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
 
 ## 검색
 
