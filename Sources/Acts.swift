@@ -1,0 +1,103 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
+enum Act: String, CaseIterable {
+    case open, reveal, look, copy, path, quit, menu, settings
+    static let editable = allCases.filter { $0 != .open }
+
+    var name: String {
+        switch self {
+        case .open: return "열기"
+        case .reveal: return "Finder에서 보기"
+        case .look: return "훑어보기"
+        case .copy: return "복사"
+        case .path: return "경로 복사"
+        case .quit: return "앱 종료"
+        case .menu: return "동작 메뉴"
+        case .settings: return "설정"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .open: return "return"
+        case .reveal: return "folder"
+        case .look: return "eye"
+        case .copy: return "doc.on.doc"
+        case .path: return "link"
+        case .quit: return "xmark.circle"
+        case .menu: return "ellipsis.circle"
+        case .settings: return "gearshape"
+        }
+    }
+    /// The keys other apps use for the same thing: Finder and Spotlight for the first four, Raycast for ⌘K.
+    var standard: Shortcut {
+        switch self {
+        case .open: return Shortcut(code:kVK_Return,flags:0)
+        case .reveal: return Shortcut(code:kVK_Return,flags:cmdKey)
+        case .look: return Shortcut(code:kVK_ANSI_Y,flags:cmdKey)
+        case .copy: return Shortcut(code:kVK_ANSI_C,flags:cmdKey)
+        case .path: return Shortcut(code:kVK_ANSI_C,flags:cmdKey | optionKey)
+        case .quit: return .off
+        case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
+        case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
+        }
+    }
+}
+
+extension Entry {
+    /// The file behind the row, for Finder and a quick look.
+    var file: URL? {
+        switch action {
+        case .app(let url), .file(let url): return url
+        default: return nil
+        }
+    }
+    /// What ↩ does, in a word.
+    var verb: String {
+        switch action {
+        case .copy: return "결과 복사"
+        case .power, .update, .leave: return "실행"
+        default: return kind == .web ? "검색" : "열기"
+        }
+    }
+    /// What ⌘C puts on the clipboard, when the row is no file.
+    var text: String? {
+        switch action {
+        case .copy(let text): return text
+        case .open(let url): return kind == .link ? url.absoluteString : nil
+        default: return nil
+        }
+    }
+    /// Every act that makes sense here, the one for ↩ first.
+    func acts(running: Bool = false) -> [Act] {
+        switch action {
+        case .app: return [.open,.reveal,.copy,.path] + (running ? [.quit] : [])
+        case .file: return [.open,.reveal,.look,.copy,.path]
+        case .open: return kind == .link ? [.open,.copy] : [.open]
+        default: return [.open]
+        }
+    }
+}
+
+extension Shortcut {
+    private static let digits = [kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,kVK_ANSI_5,kVK_ANSI_6,kVK_ANSI_7,kVK_ANSI_8,kVK_ANSI_9]
+    /// True for the key as it was pressed in the list. Both ↩ keys count as one.
+    func matches(_ code: Int, _ pressed: NSEvent.ModifierFlags) -> Bool {
+        !isOff && Shortcut(code:code == kVK_ANSI_KeypadEnter ? kVK_Return : code,pressed) == self
+    }
+    /// Why this key should not act on the list, or nil when it may. The others are the keys already in use, with their names.
+    func listRefusal(_ others: [(String,Shortcut)]) -> String? {
+        if isOff { return nil }
+        if let same = others.first(where:{ $0.1 == self }) { return "‘\(same.0)’에 쓰는 키입니다. 다른 키를 고르세요." }
+        if isFunction { return nil }
+        // Without one of these the key would type a letter into the search.
+        if flags & (cmdKey | controlKey) == 0 { return "⌘나 ⌃와 함께 누르세요." }
+        if flags == cmdKey, Self.digits.contains(code) { return "⌘와 숫자는 번호로 열 때 씁니다." }
+        if flags == cmdKey && [kVK_ANSI_A,kVK_ANSI_V,kVK_ANSI_X,kVK_ANSI_Z].contains(code) || flags == cmdKey | shiftKey && code == kVK_ANSI_Z {
+            return "입력란에서 글을 고칠 때 쓰는 키입니다."
+        }
+        if flags == controlKey, [kVK_ANSI_N,kVK_ANSI_P].contains(code) { return "목록에서 고를 때 쓰는 키입니다." }
+        return nil
+    }
+}

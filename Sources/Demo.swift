@@ -1,0 +1,156 @@
+import AppKit
+import SwiftUI
+
+/// Made-up habits for the pictures and the checks. The real settings are not read.
+enum Demo {
+    static func app(_ name: String, _ bundle: String, _ path: String, _ others: [String] = []) -> Entry {
+        .app(name,others + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:URL(fileURLWithPath:path))
+    }
+    static func catalog() -> [Entry] {
+        Catalog.commands + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
+         app("계산기","com.apple.calculator","/System/Applications/Calculator.app",["Calculator"]),app("캘린더","com.apple.iCal","/System/Applications/Calendar.app",["Calendar"]),
+         app("Google Chrome","com.google.Chrome","/Applications/Google Chrome.app",["Chrome"]),app("시스템 설정","com.apple.systempreferences","/System/Applications/System Settings.app",["System Settings"]),
+         app("Visual Studio Code","com.microsoft.VSCode","/Applications/Visual Studio Code.app",["Code"]),app("DachsDeck","com.bananapanya.dachsdeck","/Applications/DachsDeck.app"),
+         app("음악","com.apple.Music","/System/Applications/Music.app",["Music"]),app("사진","com.apple.Photos","/System/Applications/Photos.app",["Photos"])]
+            + Catalog.panes(Set(Catalog.known.map(\.id)))
+    }
+    /// Settings that are gone with the process. A real suite would leave a file behind after every check.
+    private final class Memory: UserDefaults {
+        private var kept = [String:Any]()
+        override func object(forKey key: String) -> Any? { kept[key] }
+        override func data(forKey key: String) -> Data? { kept[key] as? Data }
+        override func bool(forKey key: String) -> Bool { kept[key] as? Bool ?? false }
+        override func set(_ value: Any?, forKey key: String) { kept[key] = value }
+        override func set(_ value: Bool, forKey key: String) { kept[key] = value }
+        override func removeObject(forKey key: String) { kept[key] = nil }
+    }
+    static func store() -> UserDefaults { Memory(suiteName:"com.bananapanya.dachsrun.demo")! }
+    /// Files as Spotlight would name them: every word somewhere in the name, as typed or with the other input source on.
+    static func find(_ text: String) -> [Entry] {
+        let home = "/Users/dachs", words = text.lowercased().split(whereSeparator:\.isWhitespace).map(String.init)
+        return ["/Documents/기획/신제품 기획안.pages","/Documents/보고서/4분기 매출 보고.pdf","/Desktop/닥스훈트 산책 코스.png","/Downloads/DachsRun-0.1.0.dmg",
+                "/Library/Mobile Documents/com~apple~CloudDocs/여행/제주 일정.numbers"].filter { path in
+            let name = (path as NSString).lastPathComponent.lowercased()
+            return !words.isEmpty && words.allSatisfy { word in name.contains(word) || (Hangul.fromKeys(word) ?? Hangul.toKeys(word)).map(name.contains) == true }
+        }.map { Files.entry(home+$0,name:($0 as NSString).lastPathComponent,home:home) }
+    }
+    static func model() -> RunModel {
+        let model = RunModel(store:store())
+        model.scan = { catalog() }
+        model.find = { $1(find($0)) }
+        model.use(catalog())
+        return model
+    }
+    /// Made-up copies, newest first, kept in memory on a clipboard of their own.
+    static func clips(on: Bool = true) -> ClipModel {
+        let history = ClipHistory(vault:nil), now = Date()
+        func add(_ kind: ClipKind, _ text: String, _ app: String, ago: TimeInterval, files: [String] = [], pinned: Bool = false, image: Data? = nil) {
+            var clip = Clip(kind:kind,text:text,files:files,app:app,created:now-ago,used:now-ago,pinned:pinned)
+            clip.digest = Board.digest(kind,[Data((text + files.joined()).utf8),image ?? Data()])
+            clip.bytes = image?.count ?? text.utf8.count
+            if image != nil { (clip.width,clip.height) = (640,400) }
+            let payload: Payload = image.map { [[NSPasteboard.PasteboardType.png.rawValue:$0]] } ?? (kind == .file ? [] : [[NSPasteboard.PasteboardType.string.rawValue:Data(text.utf8)]])
+            history.add(Captured(clip:clip,payload:payload))
+        }
+        let picture = NSImage(size:CGSize(width:640,height:400),flipped:true) { all in
+            NSColor(calibratedRed:0.96,green:0.9,blue:0.78,alpha:1).setFill(); all.fill()
+            NSColor(calibratedRed:0.55,green:0.35,blue:0.2,alpha:1).setFill()
+            NSBezierPath(roundedRect:CGRect(x:140,y:170,width:330,height:90),xRadius:45,yRadius:45).fill()
+            NSBezierPath(ovalIn:CGRect(x:420,y:120,width:120,height:100)).fill()
+            for x in [170,230,370,430] { CGRect(x:x,y:250,width:26,height:50).fill() }
+            return true
+        }
+        let png = picture.tiffRepresentation.flatMap { NSBitmapImageRep(data:$0)?.representation(using:.png,properties:[:]) }
+        add(.text,"서울특별시 종로구 세종대로 1","메모",ago:86400*3,pinned:true)
+        add(.file,"","Finder",ago:7200,files:["/Users/dachs/Documents/보고서/4분기 매출 보고.pdf","/Users/dachs/Desktop/닥스훈트 산책 코스.png"])
+        add(.image,"","미리보기",ago:3000,image:png)
+        add(.text,"let top = min(area.maxY-20,max(area.maxY-area.height*0.2,area.minY+frame.height+20))","Xcode",ago:1500)
+        add(.link,"https://github.com/bananapanya/dachsrun","Safari",ago:600)
+        add(.text,"신제품 기획안 검토 의견\n\n1. 출시 일정은 3월 둘째 주가 좋겠습니다.\n2. 가격은 3만 5천 원으로 정리했습니다.\n3. 산책 코스 지도는 다음 주에 드리겠습니다.","메모",ago:40)
+        let model = ClipModel(history:history,board:NSPasteboard.withUniqueName())
+        model.on = on
+        model.use(history)
+        model.show()
+        return model
+    }
+    static func overview(_ size: CGSize, _ showing: Showing) -> OverviewModel {
+        let desks = [Desk(id:1,display:0,number:1,shown:true),Desk(id:5,display:0,number:2),Desk(id:7,display:1,number:1,shown:true)]
+        func win(_ id: CGWindowID, _ app: String, _ title: String, _ path: String, _ desk: UInt64, _ width: CGFloat, _ height: CGFloat) -> Win {
+            Win(id:id,pid:1,app:app,title:title,bounds:CGRect(x:100,y:80,width:width,height:height),desk:desk,path:path)
+        }
+        let model = OverviewModel()
+        model.show(desks,[win(1,"메모","신제품 기획안","/System/Applications/Notes.app",1,900,640),win(2,"Safari","닥스훈트 산책 코스","/Applications/Safari.app",1,1280,800),
+                          win(3,"캘린더","","/System/Applications/Calendar.app",1,1000,700),win(4,"미리보기","4분기 매출 보고.pdf","/System/Applications/Preview.app",5,700,900),
+                          win(5,"터미널","zsh","/System/Applications/Utilities/Terminal.app",5,800,500),win(6,"음악","","/System/Applications/Music.app",7,1100,700)],in:size,showing)
+        return model
+    }
+    /// Stands in for a picture of a window.
+    private static func picture(_ window: Win) -> NSImage {
+        let size = window.bounds.size, tint = [NSColor.systemYellow,.systemBlue,.systemRed,.systemPurple,.black,.systemPink][Int(window.id-1)%6]
+        return NSImage(size:size,flipped:true) { all in
+            (tint == .black ? NSColor.black : .white).setFill(); all.fill()
+            NSColor(white:tint == .black ? 0.2 : 0.93,alpha:1).setFill(); CGRect(x:0,y:0,width:size.width,height:52).fill()
+            for (i,color) in [NSColor.systemRed,.systemYellow,.systemGreen].enumerated() { color.setFill(); NSBezierPath(ovalIn:CGRect(x:20+CGFloat(i)*26,y:18,width:16,height:16)).fill() }
+            tint.withAlphaComponent(0.75).setFill(); CGRect(x:40,y:90,width:size.width*0.4,height:30).fill()
+            NSColor(white:tint == .black ? 0.5 : 0.8,alpha:1).setFill()
+            for line in stride(from:CGFloat(150),to:size.height-40,by:34) { CGRect(x:40,y:line,width:(size.width-80)*(0.6+0.4*abs(sin(line))),height:12).fill() }
+            return true
+        }
+    }
+    static func render(_ folder: URL) {
+        try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        NSApp.appearance = NSAppearance(named:CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
+        let model = model(), panel = RunPanel(model,interactive:false)
+        let settings = NSWindow(contentRect:CGRect(origin:.zero,size:SettingsView.size),styleMask:[.borderless],backing:.buffered,defer:false)
+        settings.isReleasedWhenClosed = false
+        let clips = clips(), board = ClipPanel(clips,interactive:false)
+        clips.access = true
+        settings.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips))
+        for window in [panel,settings,board] { window.setFrameOrigin(CGPoint(x:-30000,y:-30000)); window.orderBack(nil) }
+        func save(_ name: String, _ window: NSWindow) {
+            RunLoop.main.run(until:Date()+0.5)
+            guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { return }
+            view.cacheDisplay(in:view.bounds,to:rep)
+            try? rep.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent(name + ".png"))
+        }
+        func search(_ text: String, _ name: String) { model.search(text); panel.fit(model.shown.count); save(name,panel) }
+        panel.fit(0); save("First",panel)
+        search("ㅅㅈ","DachsRun"); search("zmfha","Swapped"); search("3만 5천 * 12","Sum"); search("닥스훈트 산책","Web")
+        for _ in 0..<3 { model.search("크롬"); model.run() }
+        model.search("메모"); model.run()
+        search("","Usual")
+        search("기획","Files"); search("32평","Amount"); search("재시","Commands")
+        model.search("크롬"); model.running = { _ in true }; model.toggleMenu()
+        panel.fit(model.menu?.count ?? 0,menu:true); save("Acts",panel)
+        model.search("")
+        save("Settings",settings)
+        model.pane = .keys; save("SettingsKeys",settings)
+        model.updater.available = "0.2.0"
+        model.pane = .clips; model.prefs.clips = true; save("SettingsClips",settings)
+        model.pane = .update; save("SettingsUpdate",settings)
+        save("Clips",board)
+        clips.step(3); save("ClipsImage",board)
+        clips.step(1); save("ClipsFiles",board)
+        clips.search("ㄱㅎㅇ"); save("ClipsFound",board)
+        clips.search("없는 말"); save("ClipsNone",board)
+        clips.search(""); clips.access = false; clips.on = false; save("ClipsOff",board)
+        panel.fit(model.shown.count); save("NewVersion",panel)
+        let room = CGSize(width:1480,height:800), around = OverviewView.bar+OverviewView.foot+2
+        let list = overview(CGSize(width:OverviewView.list,height:900),.list), narrow = OverviewPanel(list,interactive:false)
+        narrow.setFrame(CGRect(x:-30000,y:-30000,width:OverviewView.list,height:list.spread.height+around),display:true)
+        narrow.orderBack(nil)
+        save("List",narrow)
+        if let window = list.windows.first(where:{ $0.id == 2 }) { list.drag(window,CGSize(width:30,height:205),CGPoint(x:200,y:list.spread.cards[2].frame.midY)); save("ListDragging",narrow); list.cancelDrag() }
+        list.control = false; list.seeing = false; list.search("ㅅ")
+        narrow.setFrame(CGRect(x:-30000,y:-30000,width:OverviewView.list,height:list.spread.height+around),display:true)
+        save("ListFound",narrow)
+        let spread = overview(room,.previews), wide = OverviewPanel(spread,interactive:false)
+        wide.setFrame(CGRect(x:-30000,y:-30000,width:room.width,height:room.height+around),display:true)
+        wide.orderBack(nil)
+        save("PreviewsBare",wide)
+        for window in spread.windows { spread.pictures[window.id] = picture(window) }
+        save("Previews",wide)
+        if let window = spread.windows.first(where:{ $0.id == 2 }) { spread.drag(window,CGSize(width:900,height:60),CGPoint(x:1200,y:400)); save("Dragging",wide) }
+        exit(0)
+    }
+}

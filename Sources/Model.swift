@@ -1,0 +1,236 @@
+import AppKit
+import Carbon.HIToolbox
+
+final class RunModel: ObservableObject {
+    static let most = 8
+    @Published private(set) var text = ""
+    @Published private(set) var shown = [Entry]()
+    @Published private(set) var query = Query("")
+    @Published var selected = 0
+    /// The acts of the chosen row, while they are shown in its place.
+    @Published private(set) var menu: [Act]?
+    @Published var picked = 0
+    /// The page the settings show.
+    @Published var pane = Pane.general
+    @Published var keyNote = ""
+    @Published var windowsNote = ""
+    @Published var clipNote = ""
+    @Published private(set) var habits: Habits
+    @Published var prefs: Preferences { didSet { if prefs != oldValue { prefs.save(store); changed(oldValue); refresh() } } }
+    private(set) var catalog = [Entry]()
+    let updater = RunUpdater()
+    private let store: UserDefaults
+    private var scanned = Date.distantPast, scanning = false
+    /// Files found for what was typed last. They come in a moment after the rest.
+    private var filed = [Entry]()
+
+    var close: () -> Void = {}
+    var openSettings: () -> Void = {}
+    var changed: (Preferences) -> Void = { _ in }
+    var choosingKey: (Bool) -> Void = { _ in }
+    /// Does to an entry what was asked.
+    var act: (Entry,Act) -> Void = { _,_ in }
+    var scan: () -> [Entry] = Catalog.scan
+    /// Looks for files and answers later, on the main thread.
+    var find: (String,@escaping ([Entry]) -> Void) -> Void = { _,_ in }
+    /// Whether the app at this place is open, and so can be quit.
+    var running: (URL) -> Bool = { _ in false }
+
+    init(store: UserDefaults) {
+        self.store = store
+        prefs = .load(store)
+        habits = .load(store)
+    }
+
+    // MARK: - The list
+
+    func show() {
+        text = ""
+        refresh()
+        load()
+    }
+    func search(_ typed: String) {
+        guard typed != text else { return }
+        text = typed
+        refresh()
+        seek()
+    }
+    /// A sum is no name of a file. An address may be one: report.pdf has the form of both.
+    private var seeks: Bool {
+        let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        return prefs.files && Files.predicate(typed) != nil && Calc.value(typed) == nil && Units.read(typed) == nil
+    }
+    private func seek() {
+        guard seeks else { return }
+        let asked = text
+        find(asked.trimmingCharacters(in:.whitespacesAndNewlines)) { [weak self] found in
+            guard let self, self.text == asked else { return }
+            self.filed = found
+            self.relist()
+        }
+    }
+    /// Reads the installed apps again now and then, away from the main thread. The search uses the last list until then.
+    func load(after age: Double = 60) {
+        guard !scanning, Date().timeIntervalSince(scanned) > age else { return }
+        scanning = true
+        let scan = scan
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let found = scan()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.scanning = false
+                self.scanned = Date()
+                self.use(found)
+            }
+        }
+    }
+    func use(_ found: [Entry]) {
+        catalog = found
+        relist()
+    }
+    /// A row that was chosen by hand stays chosen when the list is made again under it, and so do the acts on show.
+    /// The first row was chosen by nobody, so whatever comes first takes its place.
+    private func relist() {
+        let kept = selected > 0 || menu != nil ? chosen?.id : nil, acts = menu, act = picked
+        refresh()
+        guard let kept, let place = shown.firstIndex(where:{ $0.id == kept }) else { return }
+        selected = place
+        if let acts { menu = acts; picked = act }
+    }
+    private func refresh() {
+        query = Query(text)
+        // Files that still fit stay until the new ones are in, so that the list does not blink at every letter.
+        filed = seeks ? filed.filter { Rank.score(query,$0.fields) != nil } : []
+        shown = query.isEmpty ? usual() : found()
+        selected = 0
+        menu = nil
+    }
+    private func usual(_ now: Date = Date()) -> [Entry] {
+        guard prefs.learns else { return [] }
+        return catalog.map { ($0,habits.weight($0.id,now:now)) }.filter { $0.1 > 0.05 }.sorted { $0.1 > $1.1 }.prefix(5).map(\.0)
+    }
+    private func found(_ now: Date = Date()) -> [Entry] {
+        let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let near = catalog.compactMap { entry -> (Entry,Double)? in
+            guard let score = Rank.score(query,entry.fields) else { return nil }
+            // Of two that fit alike, an app is wanted more often than a setting.
+            return (entry,score + (entry.kind == .app ? 3 : 0) + (prefs.learns ? habits.bonus(entry.id,text,now:now) : 0))
+        }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.title.localizedStandardCompare($1.0.title) == .orderedAscending }
+        var list = [Entry]()
+        if let amount = Units.entry(typed) { list.append(amount) }
+        else if let value = Calc.value(typed) {
+            let korean = Calc.korean(value)
+            list.append(Entry(id:"sum",kind:.sum,title:Calc.show(value),detail:korean ?? "계산 결과",icon:.symbol("equal"),action:.copy(Calc.show(value,grouped:false))))
+        }
+        let link = Address.entry(typed)
+        // Safari.app is an address in form, but it names an app here.
+        if let link, near.isEmpty { list.append(link) }
+        // While files are looked for, rows are kept free for them. The apps above stay where they are when the files come in.
+        list += near.prefix(seeks ? Self.most-3 : Self.most-1).map(\.0)
+        if let link, !near.isEmpty { list.append(link) }
+        list += filed
+        // One place to look further, or all of them when nothing here fits.
+        let engines = [prefs.engine] + (list.isEmpty ? Engine.allCases.filter { $0 != prefs.engine } : [])
+        return Array(list.prefix(Self.most-engines.count)) + engines.map { $0.entry(typed) }
+    }
+
+    // MARK: - Choosing
+
+    var chosen: Entry? { shown.indices.contains(selected) ? shown[selected] : nil }
+    func acts(_ entry: Entry) -> [Act] {
+        if case .app(let url) = entry.action { return entry.acts(running:running(url)) }
+        return entry.acts()
+    }
+    func step(_ delta: Int) {
+        if let menu { picked = (picked+delta+menu.count)%menu.count; return }
+        guard !shown.isEmpty else { return }
+        selected = (selected+delta+shown.count)%shown.count
+    }
+    func run(_ index: Int? = nil, as how: Act = .open) {
+        let index = index ?? selected
+        guard shown.indices.contains(index) else { return }
+        let entry = shown[index]
+        // A setting has no place in Finder, and a sum nothing to look at.
+        guard acts(entry).contains(how) else { return }
+        // Sums, files and what is looked up on the web are not kept.
+        if prefs.learns, how == .open, [.app,.pane,.command].contains(entry.kind) {
+            habits.note(entry.id,text)
+            habits.save(store)
+        }
+        menu = nil
+        close()
+        act(entry,how)
+    }
+    /// The acts of the chosen row in place of the list, and back.
+    func toggleMenu() {
+        guard menu == nil, let entry = chosen else { menu = nil; return }
+        picked = 0
+        menu = acts(entry)
+    }
+    /// The row's own text, or the file itself, for ⌘C.
+    private func copies(_ entry: Entry) -> Bool { acts(entry).contains(.copy) || entry.kind == .sum }
+    /// True when the key was used.
+    private func perform(_ how: Act, marked: Bool) -> Bool {
+        switch how {
+        case .menu: toggleMenu()
+        case .settings: menu = nil; close(); openSettings()
+        case .copy:
+            // With letters marked in the field, ⌘C copies those, as it does when the row has nothing to copy.
+            guard !marked, let entry = chosen, copies(entry) else { return false }
+            run(as:entry.kind == .sum ? .open : .copy)
+        default: run(as:how)
+        }
+        return true
+    }
+    func forget() {
+        habits = Habits()
+        habits.save(store)
+        refresh()
+    }
+
+    /// True when the key was used. While a syllable is open, plain keys belong to the input method first.
+    /// Marked says that letters are selected in the field.
+    func key(_ code: Int, _ flags: NSEvent.ModifierFlags, composing: Bool = false, repeated: Bool = false, marked: Bool = false) -> Bool {
+        let held = flags.intersection([.command,.option,.control,.shift])
+        if held == .command, menu == nil {
+            let numbers = [kVK_ANSI_1,kVK_ANSI_2,kVK_ANSI_3,kVK_ANSI_4,kVK_ANSI_5,kVK_ANSI_6,kVK_ANSI_7,kVK_ANSI_8,kVK_ANSI_9]
+            if let index = numbers.firstIndex(of:code) { if !repeated { run(index) }; return true }
+        }
+        // A key with ⌘ is never part of a syllable.
+        if held.contains(.command) || !composing, let how = Act.editable.first(where:{ prefs.key($0).matches(code,held) }) {
+            // A held key must not do the same thing over and over.
+            return repeated ? how != .copy : perform(how,marked:marked)
+        }
+        guard !composing else { return false }
+        if held == .control {
+            switch code {
+            case kVK_ANSI_N: step(1); return true
+            case kVK_ANSI_P: step(-1); return true
+            default: return false
+            }
+        }
+        switch (code,held) {
+        case (kVK_DownArrow,[]), (kVK_Tab,[]): step(1)
+        case (kVK_UpArrow,[]), (kVK_Tab,.shift): step(-1)
+        case (kVK_Return,[]), (kVK_ANSI_KeypadEnter,[]):
+            guard !repeated else { break }
+            if let menu { run(as:menu[picked]) } else { run() }
+        case (kVK_Escape,[]): if menu != nil { menu = nil } else if text.isEmpty { close() } else { search("") }
+        default: return false
+        }
+        return true
+    }
+}
+
+/// The pages of the settings.
+enum Pane: String, CaseIterable {
+    case general, keys, clips, update
+    var name: String {
+        switch self {
+        case .general: return "일반"
+        case .keys: return "단축키"
+        case .clips: return "클립보드"
+        case .update: return "업데이트"
+        }
+    }
+}

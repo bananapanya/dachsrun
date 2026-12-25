@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+ <key>CFBundleName</key><string>DachsRun</string>
+ <key>CFBundleDisplayName</key><string>DachsRun</string>
+ <key>CFBundleExecutable</key><string>DachsRun</string>
+ <key>CFBundleIdentifier</key><string>com.bananapanya.dachsrun</string>
+ <key>CFBundleIconFile</key><string>DachsRun.icns</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleShortVersionString</key><string>0.1.0</string>
+ <key>CFBundleVersion</key><string>1</string>
+ <key>CFBundleDevelopmentRegion</key><string>ko</string>
+ <key>LSMinimumSystemVersion</key><string>14.0</string>
+ <key>LSUIElement</key><true/>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSAppleEventsUsageDescription</key><string>재시동, 시스템 종료, 로그아웃을 고르면 macOS에 요청합니다. macOS가 먼저 확인 창을 띄웁니다.</string>
+</dict>
+</plist>

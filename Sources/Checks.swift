@@ -1,0 +1,615 @@
+import AppKit
+import Carbon.HIToolbox
+import CryptoKit
+import Quartz
+
+/// Run with `--check`. Uses made-up apps and its own settings. Nothing is opened, copied or sent.
+enum Checks {
+    private static var count = 0
+    private static func check(_ value: Bool, _ label: String) {
+        guard value else { print("FAIL: " + label); exit(1) }
+        count += 1
+    }
+    private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
+                                                     ("update",update),("typing",typing),("spread",spread),("mac",mac),("look",look)]
+    /// Shows something on the screen for a moment, so it runs only when asked for by name.
+    private static let asked = ["look"]
+    static func run(_ name: String?) {
+        let chosen = parts.filter { name == nil ? !asked.contains($0.0) : $0.0 == name }
+        guard !chosen.isEmpty else { print("No such part"); exit(2) }
+        chosen.forEach { $0.1() }
+        print("\(name ?? "all"): \(count) checks passed")
+    }
+    private static func first(_ typed: String, _ model: RunModel) -> String? { model.search(typed); return model.shown.first?.title }
+
+    private static func search() {
+        let model = Demo.model()
+        for (typed,wanted) in [("ㄱㅅㄱ","계산기"),("계ㅅ","계산기"),("rPtksrl","계산기"),("calc","계산기"),("ㅊ미ㅊ","계산기"),("ㅋㄹ","Google Chrome"),("크롬","Google Chrome"),
+                               ("zmfha","Google Chrome"),("chrome","Google Chrome"),("메","메모"),("vsc","Visual Studio Code"),("vs code","Visual Studio Code"),("dd","DachsDeck"),("닥스덱","DachsDeck"),
+                               ("와이파이","Wi‑Fi"),("wifi","Wi‑Fi"),("ㅂㄹㅌㅅ","Bluetooth"),("한영","키보드"),("시스템설정","시스템 설정"),("saf","Safari"),("ㄴㅁㄹㅁ","Safari")] {
+            check(first(typed,model) == wanted,"\(typed) finds \(wanted), not \(model.shown.first?.title ?? "nothing")")
+        }
+        model.search("ㅅㅈ")
+        check(model.shown.contains { $0.title == "사진" } && model.shown.contains { $0.title == "시스템 설정" },"initials name several")
+        check(Rank.score(Query("a"),[Field("Safari")]) == nil,"one letter inside a word finds nothing")
+        check(Rank.score(Query("없는말"),[Field("메모")]) == nil && Rank.score(Query(""),[Field("메모")]) == nil,"no match, no search")
+        check(Rank.score(Query("메모"),[Field("메모")])! > Rank.score(Query("메모"),[Field("스티커 메모")])!,"the whole name comes first")
+        check(Field("Visual Studio Code").starts == [0,6,12] && Field("DachsRun").starts == [0,5] && Field("Wi-Fi").starts == [0,3],"where words begin")
+        model.search("없는 말입니다")
+        check(model.shown.map(\.id) == ["web:google","web:naver","web:youtube"],"every engine when nothing fits")
+        model.search("메모")
+        check(model.shown.count <= RunModel.most && model.shown.last?.id == "web:google" && model.shown.filter { $0.kind == .web }.count == 1,"one engine after what fits")
+        model.search("   ")
+        check(model.shown.isEmpty,"spaces search for nothing")
+        for letter in "ㅅabcdefghijklmnopqrstuvwxyz" { model.search(String(letter)); check(model.shown.count <= RunModel.most,"never more than fits") }
+    }
+    private static func calc() {
+        func shows(_ text: String) -> String? { Calc.value(text).map { Calc.show($0) } }
+        for (text,wanted) in [("1+2","3"),("2+3*4","14"),("(2+3)*4","20"),("0.1+0.2","0.3"),("10/4","2.5"),("-3+5","2"),("2^10","1,024"),("-2^2","-4"),("1,200*3","3,600"),
+                              ("6×7","42"),("9÷3","3"),("30000+10%","33,000"),("30000*10%","3,000"),("50%","0.5"),("3만","30,000"),("3만 5천","35,000"),("1억 2천만","120,000,000"),
+                              ("1억2,000만 / 12","10,000,000"),("3만원 * 12","360,000"),("1.5만","15,000"),("2--3","5"),("10-20","-10"),("5백","500")] {
+            check(shows(text) == wanted,"\(text) is \(wanted), not \(shows(text) ?? "nothing")")
+        }
+        for text in ["","2026","3.14","010-1234-5678","2026-12-25","1+","*3","1/0","(1+2","1+2)","메모","1password","만","3만 2억","1..2+1","2^1000","2^0.5","-5","1,2,"] {
+            check(Calc.value(text) == nil,"\(text) is no sum")
+        }
+        check(Calc.value(String(repeating:"(",count:200)) == nil && Calc.value(String(repeating:"-",count:199) + "1") == nil,"deep nesting ends")
+        check(Calc.korean(420_000) == "42만" && Calc.korean(120_005_000) == "1억 2,000만 5,000","amounts in words")
+        check(Calc.korean(9_999) == nil && Calc.korean(Decimal(string:"12345.5")!) == nil,"no words for small or broken amounts")
+        let model = Demo.model()
+        model.search("3만*12")
+        check(model.shown.first?.action == .copy("360000") && model.shown.first?.detail == "36만","a result is copied without commas")
+    }
+    private static func web() {
+        check(Engine.google.url("a+b & c=d #1").absoluteString == "https://www.google.com/search?q=a%2Bb%20%26%20c%3Dd%20%231","marks are escaped")
+        check(Engine.naver.url("닥스").absoluteString == "https://search.naver.com/search.naver?query=%EB%8B%A5%EC%8A%A4","Hangul is escaped")
+        check(Address.url("github.com/bananapanya")?.absoluteString == "https://github.com/bananapanya" && Address.url("HTTPS://a.co")?.host == "a.co"
+              && Address.url("localhost:3000")?.absoluteString == "http://localhost:3000","addresses")
+        for text in ["hello","a b.com","1.5","file:///etc/passwd","javascript:alert(1)","https://","-a.com"] { check(Address.url(text) == nil,"\(text) is no address") }
+        let model = Demo.model()
+        check(first("naver.com",model) == "https://naver.com","an address comes first")
+    }
+    private static func habits() {
+        let now = Date(), day = 86400.0
+        var habits = Habits()
+        habits.note("a","ㅅ",now:now); habits.note("a","ㅅ",now:now)
+        check(abs(habits.weight("a",now:now)-2) < 0.001 && abs(habits.weight("a",now:now+14*day)-1) < 0.001,"habits fade by half in two weeks")
+        check(habits.weight("a",now:now-day) <= 2.001,"a clock set back does not add weight")
+        for i in 0..<400 { habits.note("x\(i)","q\(i)",now:now+Double(i)) }
+        check(habits.uses.count <= Habits.limit && habits.picks.count <= Habits.limit,"habits stay small")
+
+        let store = Demo.store(), model = RunModel(store:store)
+        model.use(Demo.catalog())
+        model.search("ㅅㅈ")
+        let wanted = model.shown.firstIndex { $0.title == "시스템 설정" }!, before = model.shown[0].title
+        check(before != "시스템 설정","another one is first to begin with")
+        var acted = [String]()
+        model.act = { entry,_ in acted.append(entry.title) }
+        model.run(wanted)
+        model.search("")
+        check(acted == ["시스템 설정"] && first("ㅅㅈ",model) == "시스템 설정","what was chosen comes first the next time")
+        model.search("")
+        check(model.shown.map(\.title) == ["시스템 설정"],"an empty search shows what is used")
+        let again = RunModel(store:store)
+        again.use(Demo.catalog())
+        check(first("ㅅㅈ",again) == "시스템 설정","habits last")
+        again.search("비밀 검색어"); again.run(); again.search("1+2"); again.run()
+        check(again.habits == model.habits,"sums and web searches are not kept")
+        again.prefs.learns = false
+        check(first("ㅅㅈ",again) == before,"nothing learned while that is off")
+        again.prefs.learns = true
+        again.forget()
+        check(again.habits.isEmpty && store.data(forKey:"habits") == nil && first("ㅅㅈ",again) == before,"habits can be erased")
+    }
+    private static func keys() {
+        let model = Demo.model()
+        var acted = [(String,Act)](), closed = 0, settings = 0
+        model.act = { acted.append(($0.title,$1)) }
+        model.close = { closed += 1 }
+        model.openSettings = { settings += 1 }
+        model.search("ㅅㅈ")
+        check(model.key(kVK_DownArrow,[.numericPad,.function]) && model.selected == 1 && model.key(kVK_UpArrow,[]) && model.selected == 0,"arrows")
+        check(model.key(kVK_UpArrow,[]) && model.selected == model.shown.count-1 && model.key(kVK_Tab,[]) && model.selected == 0,"around the ends")
+        check(!model.key(kVK_Return,[],composing:true) && acted.isEmpty,"an open syllable keeps its ↩")
+        check(model.key(kVK_Return,[],repeated:true) && acted.isEmpty,"a held ↩ opens nothing")
+        let second = model.shown[1].title
+        check(model.key(kVK_ANSI_2,.command,composing:true) && acted.last?.0 == second && closed == 1,"⌘2")
+        model.search("메모")
+        check(model.key(kVK_Return,.command) && acted.last?.1 == .reveal && acted.last?.0 == "메모","⌘↩ shows an app in Finder")
+        model.search("와이파이")
+        let before = acted.count
+        check(model.key(kVK_Return,.command) && acted.count == before,"a setting has no place in Finder")
+        check(!model.key(kVK_ANSI_C,.command) && !model.key(kVK_ANSI_A,[]),"other keys go to the field")
+        check(model.key(kVK_ANSI_Comma,.command) && settings == 1,"⌘,")
+        closed = 0
+        check(model.key(kVK_Escape,[]) && model.text.isEmpty && closed == 0 && model.key(kVK_Escape,[]) && closed == 1,"esc clears, then closes")
+        check(Shortcut.standard.refusal == nil && Shortcut.standard.label == "⌥Space" && Shortcut(code:kVK_ANSI_A,flags:optionKey).refusal != nil,"which keys may open the search")
+        let old = try! JSONDecoder().decode(Preferences.self,from:Data(#"{"engine":"altavista","learns":false}"#.utf8))
+        check(old.engine == .google && !old.learns && old.key == .standard,"an unknown setting leaves the rest")
+        model.search("ㅅㅈ"); model.selected = 1
+        let kept = model.shown[1].id
+        model.use(Demo.catalog().reversed())
+        check(model.shown[model.selected].id == kept,"the chosen row stays chosen when apps are read again")
+    }
+    /// The field hands over Hangul before the syllable is closed.
+    private static func typing() {
+        let model = Demo.model(), panel = RunPanel(model)
+        panel.setFrameOrigin(CGPoint(x:-30000,y:-30000))
+        panel.orderBack(nil)
+        RunLoop.main.run(until:Date()+0.3)
+        panel.focusSearch()
+        guard let editor = panel.firstResponder as? NSTextView else { check(false,"the field takes the keys"); return }
+        editor.setMarkedText("메",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        check(editor.hasMarkedText() && model.text == "메" && model.shown.first?.title == "메모","an open syllable already searches")
+        editor.insertText("메모",replacementRange:editor.markedRange())
+        check(model.text == "메모","typed text")
+        model.search("")
+        RunLoop.main.run(until:Date()+0.1)
+        check(editor.string.isEmpty,"esc empties the field")
+        panel.fit(3)
+        let top = panel.frame.maxY
+        panel.fit(8)
+        check(panel.frame.maxY == top && panel.frame.height == RootView.height(8,false),"the list grows downward")
+        panel.fit(4,menu:true)
+        check(panel.frame.maxY == top && panel.frame.height == RootView.height(4,true) && RootView.height(4,true) < RootView.height(4,false)+40,"acts take the place of the list")
+        panel.orderOut(nil)
+    }
+    private static func spread() {
+        let size = CGSize(width:1180,height:700), model = Demo.overview(size,.previews)
+        let tiles = Array(model.spread.tiles.values), cards = model.spread.cards.map(\.frame), room = CGRect(origin:.zero,size:size)
+        check(tiles.count == 6 && cards.count == 3 && cards.allSatisfy(room.contains),"every window and desktop has a place")
+        for (i,a) in tiles.enumerated() { for b in tiles[(i+1)...] { check(!a.intersects(b),"windows do not overlap") } }
+        for window in model.windows { check(model.spread.desk(at:CGPoint(x:model.spread.tiles[window.id]!.midX,y:model.spread.tiles[window.id]!.midY))?.id == window.desk,"windows lie on their own desktop") }
+        for count in [0,1,2,5,9,30] {
+            let desks = (1...max(1,count)).map { Desk(id:UInt64($0),display:0,number:$0,shown:$0 == 1) }
+            let many = (0..<count*2).map { Win(id:CGWindowID($0+1),pid:1,app:"a",title:"",bounds:CGRect(x:0,y:0,width:400,height:300),desk:1,path:"") }
+            let made = Spread(desks,many,in:size,.previews)
+            check(made.tiles.count == many.count && made.cards.allSatisfy { room.insetBy(dx:-1,dy:-1).contains($0.frame) },"\(count) desktops fit")
+        }
+        let crowd = (0..<24).map { Win(id:CGWindowID($0+1),pid:1,app:"a",title:"",bounds:CGRect(x:0,y:0,width:[300,1600,700][$0%3],height:[900,1000,200][$0%3]),desk:1,path:"") }
+        let packed = Spread((1...3).map { Desk(id:UInt64($0),display:0,number:$0) },crowd,in:size,.previews), places = Array(packed.tiles.values)
+        check(places.allSatisfy { packed.cards[0].frame.contains($0) },"24 windows of all shapes stay on their desktop")
+        for (i,a) in places.enumerated() { for b in places[(i+1)...] { check(!a.intersects(b),"and beside each other") } }
+        list()
+        var focused = [String](), moved = [(String,UInt64)](), closed = 0
+        model.focus = { focused.append($0.name) }
+        model.move = { moved.append(($0.name,$1.id)); return true }
+        model.close = { closed += 1 }
+        check(model.selected == 1,"the front window is chosen first")
+        for code in [kVK_RightArrow,kVK_DownArrow,kVK_LeftArrow,kVK_UpArrow] { _ = model.key(code,[]) }
+        for _ in 0..<6 { _ = model.key(kVK_RightArrow,[.numericPad]) }
+        check(model.chosen?.desk == 7,"arrows cross from desktop to desktop")
+        for _ in 0..<6 { _ = model.key(kVK_LeftArrow,[]) }
+        check(model.chosen?.desk == 1,"and back")
+        var seen = Set<CGWindowID>()
+        for _ in 0..<6 { seen.insert(model.selected!); _ = model.key(kVK_Tab,[]) }
+        check(seen.count == 6,"Tab goes through all")
+        model.search("ㄱㅎㅇ")
+        check(model.windows.map(\.title) == ["신제품 기획안"] && model.key(kVK_Return,[]) && focused == ["신제품 기획안"] && closed == 1,"a window is found by its initials")
+        model.search("")
+        let note = model.windows.first { $0.id == 1 }!, inside = { (id: UInt64) -> CGPoint in let f = model.spread.cards.first { $0.desk.id == id }!.frame; return CGPoint(x:f.midX,y:f.minY+8) }
+        model.drag(note,CGSize(width:9,height:9),inside(7))
+        check(model.target == 7,"the desktop under the mouse shows itself")
+        model.drop(note,inside(7))
+        check(moved.count == 1 && moved[0] == ("신제품 기획안",7) && model.windows.first { $0.id == 1 }?.desk == 7 && model.dragged == nil && model.selected == 1,"dropped on the other display")
+        let calm = model.windows.first { $0.id == 2 }!
+        var carried = [(CGWindowID,UInt64)]()
+        model.carry = { carried.append(($0.id,$1.id)) }
+        model.drag(calm,.zero,inside(5))
+        check(model.target == 5,"a hidden desktop offers itself")
+        model.drop(calm,inside(5))
+        check(carried.count == 1 && carried[0] == (2,5) && moved.count == 1 && calm.desk == 1,"and the window is carried there")
+        model.selected = 2
+        check(model.key(kVK_RightArrow,.command) && carried.count == 2 && carried[1] == (2,5) && moved.count == 1,"⌘→ goes to the next desktop")
+        model.selected = 4
+        check(model.key(kVK_LeftArrow,.command) && carried.count == 3 && carried[2] == (4,1) && model.key(kVK_RightArrow,.command) && carried.count == 4 && carried[3] == (4,7),"windows come from a hidden one too")
+        model.drop(calm,inside(1)); model.drop(calm,CGPoint(x:-5,y:-5))
+        check(moved.count == 1 && carried.count == 4,"the same desktop or none moves nothing")
+        let row = [Desk(id:1,display:0,number:1,shown:true),Desk(id:9,display:0,number:1,full:true),Desk(id:5,display:0,number:2),Desk(id:7,display:1,number:1,shown:true)]
+        check(Carry.way(row,1,5) == 2 && Carry.way(row,5,9) == -1 && Carry.way(row,7,7) == 0 && Carry.way(row,1,7) == nil,"steps count full screens and stay on one display")
+        check(!model.takes(row[1],calm) && model.takes(row[2],calm),"a full screen takes no window")
+        let grips = Carry.grips(CGRect(x:100,y:100,width:500,height:400),CGRect(x:127,y:108,width:14,height:14),CGRect(x:147,y:108,width:14,height:14))
+        check(grips == [CGPoint(x:134,y:104),CGPoint(x:167,y:115)] && Carry.grips(CGRect(x:0,y:0,width:9,height:9),nil,nil).isEmpty,"a window is held beside its buttons")
+        model.drag(calm,.zero,inside(7))
+        check(model.key(kVK_Escape,[]) && model.dragged == nil && closed == 1,"esc lets go of a dragged window")
+        model.control = false
+        model.drop(calm,inside(7))
+        check(moved.count == 1,"nothing moves without permission")
+        let left = CGRect(x:0,y:30,width:1000,height:700), right = CGRect(x:1000,y:0,width:2000,height:1400)
+        check(Reach.fit(CGRect(x:0,y:30,width:500,height:700),from:left,to:right) == CGRect(x:1000,y:0,width:500,height:700)
+              && Reach.fit(CGRect(x:500,y:30,width:500,height:350),from:left,to:right).maxX == 3000
+              && Reach.fit(CGRect(x:1000,y:0,width:2000,height:1400),from:right,to:left) == left,"a place on the other display")
+        let raw: [[String:Any]] = [["Display Identifier":"A","Current Space":["id64":UInt64(5)],"Spaces":[["id64":UInt64(1),"type":0],["id64":UInt64(9),"type":4],["id64":UInt64(5),"type":0]]]]
+        let desks = Desks.parse(raw)
+        check(desks.map(\.number) == [1,1,2] && desks.map(\.shown) == [false,false,true] && desks[1].title(1) == "전체 화면" && desks[2].title(2) == "모니터 1 · 데스크탑 2","desktops are numbered as in Mission Control")
+        check(Shortcut.windows.label == "⌥⇧Space" && Shortcut.windows.refusal == nil,"the key for the windows")
+    }
+    private static func list() {
+        let model = Demo.overview(CGSize(width:640,height:600),.list), order = model.windows.map(\.id), cards = model.spread.cards
+        check(Preferences().showing == .list && Showing.allCases == [.list,.previews],"a list is what comes first")
+        check((try? JSONDecoder().decode(Preferences.self,from:Data("{\"look\":\"dark\",\"showing\":\"cube\"}".utf8))).map { $0.showing == .list && $0.look == .dark } == true,"an unknown way of showing falls back to the list")
+        check(cards.count == 3 && model.windows.allSatisfy { window in cards.first { $0.desk.id == window.desk }!.frame.contains(model.spread.tiles[window.id]!) },"rows lie under their desktop")
+        check(cards.last!.frame.maxY+Spread.edge == model.spread.height,"the height is what the rows need")
+        var seen = [model.selected!]
+        for _ in 0..<7 { _ = model.key(kVK_DownArrow,[]); if seen.last != model.selected { seen.append(model.selected!) } }
+        check(seen == order,"down goes through every row and stops at the last")
+        check(!model.key(kVK_LeftArrow,[]) && !model.key(kVK_RightArrow,[]),"left and right stay with the text")
+        var moved = [UInt64](), turned = 0
+        model.move = { moved.append($1.id); return true }
+        model.turned = { turned += 1 }
+        let note = model.windows[0]
+        model.drag(note,.zero,CGPoint(x:300,y:cards[2].frame.minY+5)); check(model.target == 7,"a row can be dragged to the other display")
+        model.drop(note,CGPoint(x:300,y:cards[2].frame.minY+5)); check(moved == [7],"and dropped")
+        model.search("ㅅㅈㅍ"); check(model.spread.cards.count == 1 && model.spread.tiles.count == 1,"desktops without a match are left out")
+        model.search("없는 창"); check(model.spread.cards.isEmpty && model.selected == nil,"nothing found")
+        model.search("")
+        check(model.key(kVK_ANSI_2,.command) && model.showing == .previews && model.key(kVK_ANSI_2,.command) && turned == 1 && model.key(kVK_ANSI_1,.command) && model.showing == .list && turned == 2,"⌘1 and ⌘2 switch")
+        let empty = Spread([Desk(id:1,display:0,number:1),Desk(id:2,display:0,number:2)],[],in:CGSize(width:640,height:600),.list)
+        check(empty.desk(at:CGPoint(x:50,y:empty.cards[1].frame.midY))?.id == 2,"an empty desktop can still be dropped on")
+    }
+    private static func units() {
+        func shows(_ text: String) -> String? { Units.entry(text)?.title }
+        for (text,wanted) in [("32평","105.79 ㎡"),("100 m2 평","30.25 평"),("100제곱미터는 몇 평","30.25 평"),("10km","6.2137 mi"),("10km를 마일로","6.2137 mi"),("10 km to mi","6.2137 mi"),
+                              ("5 ft in cm","152.4 cm"),("5 ft in","60 in"),("24in","60.96 cm"),("72 f c","22.2222 ℃"),("100 c f","212 ℉"),("-40 f c","-40 ℃"),("0 c k","273.15 K"),
+                              ("1kg","2.2046 lb"),("3근","1.8 kg"),("5돈","18.75 g"),("1.5만 평","49,586.78 ㎡"),("2gb","2,048 MB"),("90분 시간","1.5 시간"),("2주 일","14 일"),
+                              ("100km/h","62.1371 mph"),("500ml","0.5 L"),("1 mm km","0.000001 km"),("(1+2)*10 cm m","0.3 m"),("3만 5천 평","115,702.48 ㎡")] {
+            check(shows(text) == wanted,"\(text) is \(wanted), not \(shows(text) ?? "nothing")")
+        }
+        for text in ["4k","5g","3d","3분","3일","2026","1password","10 km in kg","10km km","km","10","12 monkeys","3만","1+2","10 평 원","10 평 은 는","평",""] {
+            check(Units.read(text) == nil,"\(text) is no amount of anything")
+        }
+        let model = Demo.model()
+        model.search("32평")
+        check(model.shown.first?.action == .copy("105.79") && model.shown.first?.detail == "32 평" && model.shown.first?.verb == "결과 복사","an amount is copied like a sum")
+        model.search("3만 5천 * 12")
+        check(model.shown.first?.title == "420,000","sums stay sums")
+    }
+    private static func files() {
+        check(Files.predicate("a") == nil && Files.predicate("   ") == nil && Files.predicate(String(repeating:"가 ",count:7)) == nil,"too little or too much to look for")
+        check(Files.predicate("보고서") == #"(kMDItemFSName == "*보고서*"cd || kMDItemFSName == "*qhrhtj*"cd)"#,"a name, and the same keys in the other input source")
+        check(Files.predicate(#"a"b\c*"#) == #"(kMDItemFSName == "*a\"b\\c\**"cd)"#,"marks of the search itself are escaped")
+        check(Files.predicate("4분기 pdf")?.components(separatedBy:" && ").count == 2,"every word must be there")
+        let home = "/Users/dachs"
+        for path in ["/Documents/a.txt","/Library/Mobile Documents/com~apple~CloudDocs/a.txt","/Desktop","/dev/app.js"] { check(Files.keeps(home+path,home:home),"\(path) is kept") }
+        for path in ["/Library/Caches/a","/.ssh/config","/Applications/A.app","/dev/A.app/Contents/Info.plist","/dev/node_modules/a/b.js","x/a.txt",""] { check(!Files.keeps(home+path,home:home),"\(path) is left out") }
+        check(!Files.keeps("/Users/other/a.txt",home:home),"only the home folder")
+        check(Files.place(home+"/Documents/기획/a.txt",home:home) == "~/Documents/기획" && Files.place(home+"/a.txt",home:home) == "~"
+              && Files.place(home+"/Library/Mobile Documents/com~apple~CloudDocs/여행/a.txt",home:home) == "iCloud Drive/여행","folders as they are read")
+        let model = Demo.model()
+        var acted = [(String,Act)]()
+        model.act = { acted.append(($0.title,$1)) }
+        model.search("기획안")
+        check(model.shown.map(\.kind) == [.file,.web] && model.shown[0].title == "신제품 기획안.pages" && model.shown[0].detail == "~/Documents/기획","a file is found by its name")
+        check(model.acts(model.shown[0]) == [.open,.reveal,.look,.copy,.path],"what can be done with a file")
+        check(model.key(kVK_ANSI_Y,.command) && acted.last?.1 == .look,"⌘Y looks at a file")
+        model.run()
+        check(acted.last?.1 == .open && model.habits.isEmpty,"an opened file is not kept")
+        check(first("rlghlrdks",model) == "신제품 기획안.pages","with the wrong input source too")
+        model.search("메모")
+        check(model.shown.first?.kind == .app,"apps come before files")
+        model.search("dachs")
+        check(model.shown.first?.title == "DachsDeck" && model.shown.contains { $0.kind == .file } && model.shown.last?.kind == .web && model.shown.count <= RunModel.most,"files follow what is here, before the web")
+        for text in ["1+2","32평","naver.com","ㄱ"," "] { model.search(text); check(!model.shown.contains { $0.kind == .file },"\(text) is no name of a file") }
+        model.search("dachsrun-0.1.0.dmg")
+        check(model.shown.map(\.kind) == [.link,.file,.web],"a name with a dot is looked for as a file too")
+        // Files that come in late.
+        let slow = Demo.model()
+        var waiting = [(String,([Entry]) -> Void)]()
+        slow.find = { waiting.append(($0,$1)) }
+        slow.search("dachs")
+        check(waiting.count == 1 && !slow.shown.contains { $0.kind == .file },"files are looked for apart")
+        slow.selected = 1
+        let kept = slow.shown[1].id
+        waiting[0].1(Demo.find("dachs"))
+        check(slow.shown.contains { $0.kind == .file } && slow.shown[slow.selected].id == kept,"they come in without moving a row chosen by hand")
+        slow.search("기획")
+        check(slow.shown.first?.kind == .web,"nothing here is named so")
+        waiting[1].1(Demo.find("기획"))
+        check(slow.shown.first?.kind == .file && slow.selected == 0,"a file that comes in first is the one ↩ opens")
+        slow.search("기획안")
+        check(slow.shown.first?.title == "신제품 기획안.pages","what still fits stays while the next search runs")
+        slow.search("기획서")
+        check(!slow.shown.contains { $0.kind == .file },"what no longer fits goes at once")
+        waiting[2].1(Demo.find("기획안"))
+        check(!slow.shown.contains { $0.kind == .file },"an answer to an older search is dropped")
+        slow.prefs.files = false
+        let before = waiting.count
+        slow.search("기획")
+        check(waiting.count == before && !slow.shown.contains { $0.kind == .file },"nothing is looked for while that is off")
+    }
+    /// On clipboards of its own and in a folder of its own, with a key that is thrown away. The real clipboard and the keychain are left alone.
+    private static func clips() {
+        let board = NSPasteboard.withUniqueName(), text = NSPasteboard.PasteboardType.string
+        defer { board.releaseGlobally() }
+        func put(_ types: [NSPasteboard.PasteboardType:String]) { board.clearContents(); let item = NSPasteboardItem(); for (type,value) in types { item.setString(value,forType:type) }; board.writeObjects([item]) }
+        func read() -> Captured? { if case .found(let captured) = Board.read(board) { return captured } else { return nil } }
+        put([text:"신제품 기획안"])
+        check(read()?.clip.kind == .text && read()?.clip.text == "신제품 기획안" && read()?.payload.first?[text.rawValue] == Data("신제품 기획안".utf8),"copied words are read")
+        put([text:" https://example.com/a?b=1 "])
+        check(read()?.clip.kind == .link && Board.isLink("mailto:a@example.com") && !Board.isLink("example.com") && !Board.isLink("https://a b") && !Board.isLink("file:///etc"),"an address is a link")
+        check(Board.digest(.link,[Data("a".utf8)]) == Board.digest(.text,[Data("a".utf8)]) && Board.digest(.text,[Data("a".utf8)]) != Board.digest(.file,[Data("a".utf8)])
+              && Board.digest(.text,[Data("ab".utf8),Data("c".utf8)]) != Board.digest(.text,[Data("a".utf8),Data("bc".utf8)]),"the same words are one entry, whatever they are taken for")
+        for mark in ["org.nspasteboard.ConcealedType","org.nspasteboard.TransientType","com.agilebits.onepassword"] {
+            put([text:"hunter2",NSPasteboard.PasteboardType(mark):""])
+            check(read() == nil,"what a password app marks is left out: \(mark)")
+        }
+        put([text:"   \n "]); check(read() == nil,"blank space is nothing")
+        board.clearContents(); check(read() == nil,"an empty clipboard is nothing")
+        put([text:"굵은 글",.rtf:"{\\rtf1 x}"])
+        check(read()?.payload.first?[NSPasteboard.PasteboardType.rtf.rawValue] != nil,"formatting is kept")
+        board.clearContents(); board.writeObjects([URL(fileURLWithPath:"/System/Applications/Notes.app") as NSURL,URL(fileURLWithPath:"/tmp/../etc/hosts") as NSURL])
+        check(read()?.clip.kind == .file && read()?.clip.files == ["/System/Applications/Notes.app","/etc/hosts"] && read()?.payload.isEmpty == true && read()?.clip.content == "Notes.app, hosts","copied files are kept by their path")
+        let dot = NSImage(size:CGSize(width:8,height:6),flipped:false) { NSColor.red.setFill(); $0.fill(); return true }, tiff = dot.tiffRepresentation!
+        board.clearContents(); board.setData(tiff,forType:.tiff)
+        let image = read().flatMap(Board.finish)
+        check(image?.clip.kind == .image && image?.payload.first?.keys.first == NSPasteboard.PasteboardType.png.rawValue && (image?.clip.width ?? 0) > 0 && image?.clip.bytes == image?.payload.first?.values.first?.count
+              && image?.clip.content.hasPrefix("이미지 ") == true,"an image is kept as PNG, with its size")
+        check(Board.finish(Captured(clip:Clip(kind:.image),payload:[[NSPasteboard.PasteboardType.png.rawValue:Data("no image".utf8)]])) == nil,"what is no image is refused")
+        check(Board.limit == 50 << 20,"one copy may be 50 MB")
+
+        // Writing back.
+        let words = Clip(kind:.text,text:"가나다"), rich: Payload = [[text.rawValue:Data("가나다".utf8),NSPasteboard.PasteboardType.rtf.rawValue:Data("{\\rtf1 x}".utf8)]]
+        check(Board.write(words,rich,plain:false,to:board) == board.changeCount && board.data(forType:.rtf) != nil && board.string(forType:text) == "가나다","a clip goes back with its formatting")
+        check(Board.write(words,rich,plain:true,to:board) != nil && board.data(forType:.rtf) == nil && board.string(forType:text) == "가나다","or without it")
+        check(Board.write(Clip(kind:.file,files:["/no/such/file"]),[],plain:false,to:board) == nil && board.string(forType:text) == "가나다","files that are gone leave the clipboard alone")
+        check(Board.write(Clip(kind:.file,files:["/etc/hosts","/no/such"]),[],plain:false,to:board) != nil && board.string(forType:.fileURL)?.hasSuffix("/etc/hosts") == true,"those that remain are written")
+        if let image { check(Board.write(image.clip,image.payload,plain:true,to:board) != nil && board.data(forType:.png) != nil && board.data(forType:.tiff) != nil,"an image stays an image, for old apps too") }
+
+        // Watching.
+        let now = Date()
+        check(ClipWatcher.hidden("com.1password.1password",[],nil,excluded:Board.secrets,now:now) && ClipWatcher.hidden("com.apple.Safari",[],"com.bitwarden.desktop",excluded:Board.secrets,now:now)
+              && ClipWatcher.hidden("com.apple.Safari",[("com.apple.Passwords",now-0.5)],nil,excluded:Board.secrets,now:now),"nothing is kept from a password app, even one that was just left")
+        check(!ClipWatcher.hidden("com.apple.Safari",[("com.apple.Passwords",now-3)],nil,excluded:Board.secrets,now:now) && !ClipWatcher.hidden(nil,[],nil,excluded:Board.secrets,now:now),"other apps are kept")
+        let watcher = ClipWatcher(board)
+        var taken = [Captured]()
+        watcher.found = { taken.append($0) }
+        func wait() { watcher.look(); RunLoop.main.run(until:Date()+0.15) }
+        wait(); check(taken.isEmpty,"what was there before is not taken")
+        put([text:"새로 복사"]); wait(); wait()
+        check(taken.map(\.clip.text) == ["새로 복사"],"a new copy is taken once")
+        watcher.skip(Board.write(words,rich,plain:false,to:board)); wait()
+        check(taken.count == 1,"the app's own writes are not copies")
+        put([text:"암호",NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"):""]); wait()
+        check(taken.count == 1 && !watcher.running,"a marked copy is passed over")
+
+        // Files on disk.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dachsrun-check-\(UUID().uuidString)",isDirectory:true), home = folder.appendingPathComponent("Clips",isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let key = SymmetricKey(size:.bits256), vault = try! Vault(folder:home,key:key)
+        var kept = Clip(kind:.text,text:"비밀 아닌 글",app:"메모")
+        kept.digest = Board.digest(.text,[Data(kept.text.utf8)])
+        try! vault.save(kept,rich)
+        let names = try! FileManager.default.contentsOfDirectory(atPath:home.path).sorted(), raw = try! Data(contentsOf:home.appendingPathComponent(kept.id.uuidString + ".meta"))
+        check(names == [kept.id.uuidString + ".data",kept.id.uuidString + ".meta"] && raw.range(of:Data("비밀".utf8)) == nil && raw.range(of:Data("메모".utf8)) == nil,"two sealed files for a clip, with nothing readable in them")
+        check(vault.load().clips == [kept] && vault.load().damaged == 0 && (try? vault.payload(kept.id)) == rich,"they come back with the key")
+        let stranger = try! Vault(folder:home,key:SymmetricKey(size:.bits256))
+        check(stranger.load().clips.isEmpty && stranger.load().damaged == 1 && (try? stranger.payload(kept.id)) == nil,"and not with another")
+        let twin = UUID()
+        try! FileManager.default.copyItem(at:home.appendingPathComponent(kept.id.uuidString + ".meta"),to:home.appendingPathComponent(twin.uuidString + ".meta"))
+        check(vault.load().clips == [kept] && vault.load().damaged == 1,"a file under another name is not believed")
+        check(Vault.holds(home),"a folder knows that it holds clips")
+        let disk = ClipHistory(vault:vault)
+        check(disk.saved && disk.clips == [kept] && disk.payload(kept) == rich,"the history starts from the files")
+        var later = Captured(clip:Clip(kind:.link,text:"https://example.com"),payload:[[text.rawValue:Data("https://example.com".utf8)]])
+        later.clip.digest = Board.digest(.link,[Data(later.clip.text.utf8)])
+        disk.add(later); disk.update(kept.id) { $0.pinned = true }; disk.settle()
+        check(ClipHistory(vault:vault).clips.map(\.text) == ["https://example.com","비밀 아닌 글"] && ClipHistory(vault:vault).clips.last?.pinned == true,"what is added and changed is on disk")
+        disk.clear(); disk.settle()
+        check(ClipHistory(vault:vault).clips.isEmpty,"and what is cleared is gone from it")
+        Vault.wipe(home)
+        check(!Vault.holds(home) && (try? FileManager.default.contentsOfDirectory(atPath:home.path))?.isEmpty == true,"a folder is emptied without its key")
+
+        // The history.
+        func made(_ words: String, ago: TimeInterval = 0, bytes: Int? = nil) -> Captured {
+            var clip = Clip(kind:Board.isLink(words) ? .link : .text,text:words,app:"메모",created:now-ago,used:now-ago)
+            clip.digest = Board.digest(clip.kind,[Data(words.utf8)])
+            clip.bytes = bytes ?? words.utf8.count
+            return Captured(clip:clip,payload:[[text.rawValue:Data(words.utf8)]])
+        }
+        let history = ClipHistory(vault:nil)
+        let one = history.add(made("하나",ago:100)); history.add(made("둘",ago:50)); history.update(one.id) { $0.pinned = true }
+        let again = history.add(made("하나"))
+        check(history.clips.map(\.text) == ["하나","둘"] && again.id == one.id && again.pinned && again.created == one.created && !history.saved,"the same copy moves to the top and stays pinned")
+        check(history.payload(again)?.first?[text.rawValue] == Data("하나".utf8),"without files the data stays in memory")
+        history.touch(history.clips[1].id)
+        check(history.clips.map(\.text) == ["둘","하나"],"what is pasted comes first")
+        history.add(made("오래된 글",ago:86400*40)); history.add(made("지난달 고정",ago:86400*40)); history.update(history.clips[0].id) { $0.pinned = true }
+        check(history.prune(days:30,now:now) == 1 && !history.clips.contains { $0.text == "오래된 글" } && history.clips.contains { $0.text == "지난달 고정" },"old copies go, pinned ones stay")
+        check(history.prune(days:0,now:now) == 0,"or nothing goes by age")
+        for index in 0..<6 { history.add(made("글 \(index)",ago:Double(10-index),bytes:1 << 20)) }
+        check(history.prune(days:0,megabytes:5,now:now) == 3 && !history.clips.contains { $0.text == "둘" } && history.clips.filter { $0.text.hasPrefix("글") }.map(\.text) == ["글 5","글 4","글 3","글 2"],"the oldest go when there is too much")
+        let pins = history.clips.filter(\.pinned).count
+        check(history.prune(days:0,most:pins+1,now:now) > 0 && history.clips.count == pins+1 && history.clips.filter(\.pinned).count == pins,"or too many, and never a pinned one")
+        history.drop([one.id])
+        check(!history.clips.contains { $0.id == one.id } && history.payload(one) == nil,"a dropped clip leaves nothing behind")
+
+        // The list.
+        let model = Demo.clips(on:false), own = model.board
+        defer { own.releaseGlobally() }
+        var closed = 0, pressed = 0, said = [String](), wrote = [Int](), enabled = 0, settings = 0
+        model.close = { closed += 1 }; model.press = { pressed += 1 }; model.toast = { said.append($0) }; model.wrote = { wrote.append($0) }
+        model.enable = { enabled += 1; model.on = true }; model.openSettings = { settings += 1 }
+        check(model.shown.count == 6 && model.shown.first?.text.hasPrefix("신제품 기획안") == true && model.chosen == model.shown.first,"the newest copy is first and chosen")
+        check(!model.key(kVK_DownArrow,[]) && !model.key(kVK_ANSI_1,.command) && model.chosen == model.shown.first && wrote.isEmpty,"nothing is pasted while the history is off")
+        check(model.key(kVK_Return,[]) && enabled == 1 && model.on && closed == 0,"↩ turns it on")
+        check(model.key(kVK_DownArrow,[]) && model.chosen?.kind == .link && model.key(kVK_ANSI_N,.control) && model.key(kVK_ANSI_P,.control) && model.key(kVK_UpArrow,[]) && model.chosen == model.shown.first,"arrows and ⌃N ⌃P choose")
+        check(model.key(kVK_DownArrow,.command) && model.chosen == model.shown.last && model.key(kVK_DownArrow,[]) && model.chosen == model.shown.last && model.key(kVK_UpArrow,.command) && model.chosen == model.shown.first,"⌘↑ ⌘↓ go to the ends")
+        check(!model.key(kVK_DownArrow,[],composing:true) && !model.key(kVK_Return,[],composing:true),"keys belong to an open syllable")
+        model.search("ㄱㅎㅇ"); check(model.shown.map(\.text.first) == ["신"],"initials find a copy")
+        model.search("rlghlr"); check(model.shown.count == 1,"so do the keys of the other input source")
+        model.search("safari"); check(model.shown.map(\.kind) == [.link],"and the app it came from")
+        model.search("보고 pdf"); check(model.shown.map(\.kind) == [.file],"files by their name")
+        model.search("없는 말"); check(model.shown.isEmpty && model.chosen == nil && model.key(kVK_Return,[]) && wrote.isEmpty,"nothing found, nothing pasted")
+        check(model.key(kVK_Escape,[]) && model.text.isEmpty && model.shown.count == 6 && closed == 0 && model.key(kVK_Escape,[]) && closed == 1,"esc clears the search, then closes")
+        model.access = true
+        _ = model.key(kVK_DownArrow,[])
+        check(model.key(kVK_Return,[]) && own.string(forType:text) == "https://github.com/bananapanya/dachsrun" && wrote == [own.changeCount] && closed == 2 && pressed == 1 && said.isEmpty,"↩ pastes the chosen copy")
+        check(model.shown.first?.kind == .link && model.chosen?.kind == .link,"and it is the newest now")
+        check(model.key(kVK_Return,[],repeated:true) && pressed == 1,"a held ↩ pastes once")
+        model.access = false
+        check(model.key(kVK_ANSI_3,.command) && own.string(forType:text)?.hasPrefix("let top") == true && pressed == 1 && said.last == "복사했습니다 · ⌘V로 붙여넣으세요" && closed == 3,"without the permission a copy is as far as it goes")
+        check(model.key(kVK_ANSI_9,.command) && closed == 3,"a number past the end does nothing")
+        model.search("세종대로")
+        check(model.key(kVK_ANSI_C,.command) && own.string(forType:text) == "서울특별시 종로구 세종대로 1" && said.last == "복사했습니다" && pressed == 1 && closed == 4,"⌘C copies without pasting")
+        check(!model.key(kVK_ANSI_C,.command,marked:true),"⌘C with letters marked copies those")
+        model.search("pdf")
+        check(model.key(kVK_Return,[]) && said.last == "파일이 옮겨졌거나 지워졌습니다" && closed == 4,"files that are gone are said to be gone")
+        model.search("")
+        let top = model.chosen!
+        check(model.key(kVK_ANSI_P,.command) && model.chosen?.pinned == false && model.key(kVK_ANSI_P,.command) && model.chosen?.pinned == true && model.chosen?.id == top.id,"⌘P pins and lets go")
+        check(model.key(kVK_Delete,.command) && model.shown.count == 5 && !model.shown.contains { $0.id == top.id } && model.chosen == model.shown.first,"⌘⌫ removes the chosen copy")
+        _ = model.key(kVK_DownArrow,.command)
+        check(model.key(kVK_Delete,.command) && model.shown.count == 4 && model.chosen == model.shown.last,"the last one too, and the one before is chosen")
+        model.search("미리보기")
+        check(model.chosen?.kind == .image && model.key(kVK_Return,.shift) && own.data(forType:.png) != nil,"without formatting an image is still an image")
+        check(model.key(kVK_ANSI_Comma,.command) && settings == 1,"⌘, opens the settings")
+        model.search(""); model.take(made("방금 복사"))
+        check(model.shown.first?.text == "방금 복사" && model.count == model.shown.count,"a new copy shows up at once")
+        model.take(made("그저께 복사",ago:86400*2)); model.take(made("그저께 고정",ago:86400*2))
+        check(model.chosen?.kind == .image && model.shown.first?.text == "그저께 고정","what was chosen stays chosen while copies come in")
+        model.selected = model.shown.first?.id; _ = model.key(kVK_ANSI_P,.command)
+        check(model.shown.first?.pinned == true && model.shown.contains { $0.text == "그저께 복사" },"thirty days keep the day before yesterday")
+        model.days = 1
+        check(!model.shown.contains { $0.text == "그저께 복사" } && model.shown.contains { $0.text == "그저께 고정" },"a shorter time lets the old ones go, but not a pinned one")
+        model.clear()
+        check(model.shown.isEmpty && model.count == 0 && model.bytes == 0 && model.chosen == nil,"everything can be cleared")
+        check(ClipView.about(Clip(kind:.text,text:"가나\n다",app:"메모",used:now-125,pinned:true),now:now) == "글 · 메모 · 2분 전 · 4자 · 2줄 · 고정"
+              && ClipView.about(Clip(kind:.file,files:["/a","/b"],used:now-86400*2),now:now) == "파일 · 2일 전 · 파일 2개","where a copy came from, and when")
+        check(Clip(kind:.text,text:"  여러\n\n 줄  글 ").brief == "여러 줄 글","one line for the list")
+
+        // Settings and the search.
+        let prefs = Preferences()
+        check(!prefs.clips && prefs.clipKey == .clips && prefs.clipDays == 30 && Shortcut.clips.label == "⇧⌘V" && Shortcut.clips.refusal == nil,"copies are not kept until asked, and the key is ⇧⌘V")
+        check(prefs.taken(besides:.reveal).contains { $0.0 == "클립보드 기록" && $0.1 == .clips } && Shortcut.clips.listRefusal(prefs.taken(besides:.reveal)) != nil,"its key is not free for the list")
+        let old = try! JSONDecoder().decode(Preferences.self,from:Data(#"{"files":false}"#.utf8))
+        check(!old.clips && old.clipKey == .clips && !old.files,"older settings read as before")
+        let run = Demo.model()
+        var acted = [Entry.Action]()
+        run.act = { entry,_ in acted.append(entry.action) }
+        check(first("클립보드",run) == "클립보드 기록" && first("ㅋㄹㅂㄷ",run) == "클립보드 기록" && first("clipboard",run) == "클립보드 기록" && run.key(kVK_Return,[]) && acted == [.clips],"the history opens from the search")
+        check(!Paster.permission.isEmpty && Pane.allCases.contains(.clips),"the settings have a page for it")
+    }
+    private static func acts() {
+        let model = Demo.model()
+        var acted = [(String,Act)](), closed = 0
+        model.act = { acted.append(($0.title,$1)) }
+        model.close = { closed += 1 }
+        model.search("메모")
+        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.reveal,.copy,.path],"⌘K shows what can be done with an app")
+        check(model.key(kVK_DownArrow,[]) && model.picked == 1 && model.selected == 0 && model.key(kVK_UpArrow,[]) && model.key(kVK_UpArrow,[]) && model.picked == 3,"arrows choose among the acts")
+        check(model.key(kVK_ANSI_1,.command) == false || acted.isEmpty,"numbers open nothing behind the acts")
+        check(model.key(kVK_Escape,[]) && model.menu == nil && model.text == "메모" && closed == 0,"esc goes back to the list first")
+        model.running = { _ in true }
+        check(model.key(kVK_ANSI_K,.command) && model.menu?.last == .quit && model.key(kVK_ANSI_K,.command) && model.menu == nil,"an open app can be quit, and ⌘K closes again")
+        model.toggleMenu(); _ = model.key(kVK_DownArrow,[])
+        check(model.key(kVK_Return,[]) && acted.last! == ("메모",.reveal) && model.menu == nil && closed == 1,"↩ does the chosen act")
+        model.toggleMenu(); model.search("메")
+        check(model.menu == nil,"typing puts the list back")
+        model.search("메모")
+        check(!model.key(kVK_ANSI_C,.command,marked:true) && model.key(kVK_ANSI_C,.command) && acted.last! == ("메모",.copy),"⌘C copies the row unless letters are marked")
+        check(model.key(kVK_ANSI_C,[.command,.option]) && acted.last! == ("메모",.path),"⌥⌘C copies where it is")
+        let count = acted.count
+        check(model.key(kVK_ANSI_Y,.command) && model.key(kVK_ANSI_K,.command,repeated:true) && acted.count == count && model.menu == nil,"an app has nothing to look at, and a held key does nothing")
+        model.search("1+2")
+        check(model.key(kVK_ANSI_C,.command) && acted.last! == ("3",.open),"⌘C on a sum copies the result")
+        model.search("naver.com")
+        check(model.key(kVK_ANSI_C,.command) && acted.last! == ("https://naver.com",.copy) && model.shown[0].text == "https://naver.com","and on an address the address")
+        model.search("와이파이")
+        check(model.acts(model.shown[0]) == [.open] && model.shown[0].verb == "열기","a setting can only be opened")
+        // Keys can be changed.
+        model.search("메모")
+        model.prefs.set(.reveal,Shortcut(code:kVK_ANSI_R,flags:cmdKey))
+        check(model.key(kVK_ANSI_R,.command) && acted.last! == ("메모",.reveal) && !model.key(kVK_Return,.command),"a changed key takes the place of the old one")
+        let saved = try! JSONDecoder().decode(Preferences.self,from:try! JSONEncoder().encode(model.prefs))
+        check(saved.key(.reveal).label == "⌘R" && saved.key(.look) == Act.look.standard && saved.keys.count == 1,"and is kept")
+        model.prefs.set(.reveal,Act.reveal.standard); model.prefs.set(.menu,.off)
+        check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
+        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","끔","⌘K","⌘,"],"the usual keys")
+        let taken = Preferences().taken(besides:.look)
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 9,"the usual keys get along")
+        for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
+                    Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
+            check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
+        }
+        for key in [Shortcut.off,Shortcut(code:kVK_F5,flags:0),Shortcut(code:kVK_ANSI_L,flags:cmdKey),Shortcut(code:kVK_ANSI_K,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey | optionKey),
+                    Shortcut(code:kVK_ANSI_O,flags:controlKey)] {
+            check(key.listRefusal(taken) == nil,"\(key.label) may be used in the list")
+        }
+        // What the Mac and DachsRun do themselves.
+        let fresh = Demo.model()
+        for (typed,wanted) in [("잠자기","잠자기"),("sleep","잠자기"),("잠금","화면 잠금"),("lock","화면 잠금"),("재시동","재시동"),("재시작","재시동"),("restart","재시동"),("시스템 종료","시스템 종료"),
+                               ("shutdown","시스템 종료"),("로그아웃","로그아웃"),("휴지통","휴지통 열기"),("모니터 끄기","디스플레이 끄기"),("스크린 세이버","화면 보호기 시작"),
+                               ("닥스런 설정","DachsRun 설정"),("환경설정","DachsRun 설정"),("업데이트 확인","업데이트 확인"),("닥스런 종료","DachsRun 종료"),("설정","시스템 설정"),("ㅅㅈ","사진")] {
+            check(first(typed,fresh) == wanted,"\(typed) finds \(wanted), not \(fresh.shown.first?.title ?? "nothing")")
+        }
+        check(Power.allCases.filter(\.asks) == [.restart,.shutdown,.logout] && Power.restart.entry.verb == "실행" && Power.restart.entry.detail.contains("확인"),"macOS asks before it restarts")
+        check(Set(Catalog.commands.map(\.id)).count == Catalog.commands.count && Catalog.commands.count == Power.allCases.count+5,"each command once")
+    }
+    private static func update() {
+        let updates = RunUpdater()
+        let idle = updates.badge == nil
+        updates.available = "99.0.0"
+        let found = updates.badge == "새 버전 99.0.0" && updates.pendingVersion == "99.0.0"
+        updates.checking = true
+        check(idle && found && updates.badge == "다운로드 중","the badge follows a known version only")
+        updates.install()
+        check(!updates.installing && !updates.waitingForIdle,"nothing installs before an update is verified")
+        check(UpdatePackage.valid("1.2.3") && UpdatePackage.valid("0.10.0") && !["1.2","1.2.x","1.2.3-beta","1.2.3; rm","","1..3","1234567.0.0"].contains(where:UpdatePackage.valid),"versions are three numbers")
+        func release(_ tag: String, _ file: String, draft: Bool = false, size: Int = 5_000_000) -> UpdatePackage.Release {
+            try! JSONDecoder().decode(UpdatePackage.Release.self,from:Data(#"{"tag_name":"\#(tag)","draft":\#(draft),"prerelease":false,"assets":[{"name":"\#(file)","size":\#(size)}],"more":1}"#.utf8))
+        }
+        func threw(_ release: UpdatePackage.Release) -> Bool { do { _ = try release.newer(than:"0.1.0"); return false } catch { return true } }
+        let good = release("v0.2.0","DachsRun-0.2.0.dmg")
+        check((try! good.newer(than:"0.1.0")) == "0.2.0" && (try! good.newer(than:"0.2.0")) == nil && (try! good.newer(than:"0.10.0")) == nil,"only a higher version is new")
+        check(threw(release("0.2.0","DachsRun-0.2.0.dmg")) && threw(release("v0.2.0","DachsDeck-0.2.0.dmg")) && threw(release("v0.2.0","DachsRun-0.2.0.dmg",draft:true))
+              && threw(release("v0.2.0","DachsRun-0.2.0.dmg",size:900_000_000)) && threw(release("v0.2","DachsRun-0.2.dmg")),"a release that is not ours in every part is refused")
+        check(RunUpdater.percent(50,of:200) == 25 && RunUpdater.percent(300,of:200) == 100 && RunUpdater.percent(1,of:0) == nil,"how far a download is")
+        check(UpdatePackage.repository == "bananapanya/dachsrun" && UpdatePackage.identity == Bundle.main.bundleIdentifier,"updates come from this app's own releases")
+        let prefs = try! JSONDecoder().decode(Preferences.self,from:Data("{}".utf8))
+        check(!prefs.autoUpdate && prefs.files && prefs.keys.isEmpty,"nothing is fetched unless asked")
+    }
+    /// Shows a quick look of this app's own icon for a moment, then closes it.
+    private static func look() {
+        guard let icon = Bundle.main.url(forResource:"DachsRun",withExtension:"icns") else { check(false,"a file to look at"); return }
+        let look = Glance(), control = LookControl(look)
+        NSApp.delegate = control
+        look.show(icon)
+        RunLoop.main.run(until:Date()+1.5)
+        let shown = look.showing && QLPreviewPanel.shared()?.currentPreviewItem?.previewItemURL == icon
+        look.close()
+        RunLoop.main.run(until:Date()+0.3)
+        check(shown && !look.showing,"a file is shown, and put away again")
+    }
+    private final class LookControl: NSObject, NSApplicationDelegate {
+        let look: Glance
+        init(_ look: Glance) { self.look = look }
+        override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+        override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = look }
+        override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil }
+    }
+    /// Reads this Mac's own apps and settings, and opens none of them.
+    private static func mac() {
+        let start = Date(), found = Catalog.scan(), took = Date().timeIntervalSince(start)
+        check(found.contains { $0.id == "app:com.apple.finder" } && found.contains { $0.id == "app:com.apple.Safari" } && found.contains { $0.id == "app:com.apple.systempreferences" },"apps of the system")
+        check(Set(found.map(\.id)).count == found.count,"each only once")
+        let panes = found.filter { $0.kind == .pane }.count
+        check(panes > 20,"settings of the system")
+        let model = Demo.model()
+        model.use(found)
+        let from = Date()
+        for i in 0..<100 { model.search(["ㅅ","ㅅㅈ","시스템 설정","safari","rPtks"][i%5]) }
+        let each = Date().timeIntervalSince(from)*10
+        print(String(format:"%d apps, %d of %d settings, read in %.0f ms, %.1f ms a search",found.count-panes,panes,Catalog.known.count,took*1000,each))
+        check(each < 16,"a search fits in one frame")
+        let begin = Date(), desks = Desks.read(), windows = Desks.windows(desks)
+        print(String(format:"%d desktops, %d windows, read in %.0f ms",desks.count,windows.count,Date().timeIntervalSince(begin)*1000))
+        check(!desks.isEmpty && desks.contains(where:\.shown),"desktops of this Mac")
+        let since = Date(), files = Files.find("Desktop")
+        print(String(format:"%d files named Desktop, found in %.0f ms",files.count,Date().timeIntervalSince(since)*1000))
+        check(files.allSatisfy { $0.kind == .file && Files.keeps($0.id.dropFirst(5).description,home:NSHomeDirectory()) },"files of this Mac, from the home folder only")
+        check(Power.canLock && FileManager.default.fileExists(atPath:Power.saverApp.path) && FileManager.default.isExecutableFile(atPath:"/usr/bin/pmset"),"what the system commands need is there")
+        print("asking macOS to restart, shut down or log out:",Power.mayTell == noErr ? "allowed" : "status \(Power.mayTell)")
+        print("keys to switch desktops:",[false,true].map { Desks.key($0).map { "\($0.code)/\(String($0.flags.rawValue,radix:16))" } ?? "off" }.joined(separator:" "))
+        check(windows.allSatisfy { window in desks.contains { $0.id == window.desk } },"every window is on one of them")
+    }
+}
