@@ -18,8 +18,18 @@ final class RunModel: ObservableObject {
     @Published var windowsNote = ""
     @Published var clipNote = ""
     @Published private(set) var habits: Habits
-    @Published var prefs: Preferences { didSet { if prefs != oldValue { prefs.save(store); changed(oldValue); refresh() } } }
+    @Published var prefs: Preferences { didSet {
+        guard prefs != oldValue else { return }
+        prefs.save(store)
+        if prefs.nicks != oldValue.nicks || prefs.spots != oldValue.spots { catalog = prefs.own(installed) }
+        changed(oldValue)
+        refresh()
+    } }
+    /// What is on this Mac, and the same with the names and places of the user.
+    private(set) var installed = [Entry]()
     private(set) var catalog = [Entry]()
+    /// The name or place that was just added, to write in it at once.
+    @Published var naming: String?
     /// The browsers and assistants of this Mac, as they were last read.
     @Published var outside = Outside()
     let updater = RunUpdater()
@@ -27,6 +37,11 @@ final class RunModel: ObservableObject {
     private var scanned = Date.distantPast, scanning = false
     /// Files found for what was typed last. They come in a moment after the rest.
     private var filed = [Entry]()
+    /// The tabs of the open browsers, read once each time the search opens and something is typed.
+    private var tabs = [Entry]()
+    private var tabsRead = false, tabsTurn = 0
+    /// The apps that were open when the search was, by bundle identifier.
+    @Published private(set) var open = [String]()
 
     var close: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -39,6 +54,9 @@ final class RunModel: ObservableObject {
     var look: () -> Outside = { Outside() }
     /// Looks for files and answers later, on the main thread.
     var find: (String,@escaping ([Entry]) -> Void) -> Void = { _,_ in }
+    /// Reads the tabs and answers later, on the main thread, with whether all of them are in.
+    var readTabs: (@escaping ([Tab],Bool) -> Void) -> Void = { _ in }
+    var readOpen: () -> [String] = { [] }
     /// Whether the app at this place is open, and so can be quit.
     var running: (URL) -> Bool = { _ in false }
 
@@ -52,6 +70,8 @@ final class RunModel: ObservableObject {
 
     func show() {
         text = ""
+        forgetTabs()
+        open = readOpen()
         refresh()
         load()
     }
@@ -60,6 +80,7 @@ final class RunModel: ObservableObject {
         text = typed
         refresh()
         seek()
+        seekTabs()
     }
     /// A sum is no name of a file. An address may be one: report.pdf has the form of both.
     private var seeks: Bool {
@@ -75,6 +96,31 @@ final class RunModel: ObservableObject {
             self.relist()
         }
     }
+    /// One letter names too many tabs, and a sum none.
+    private var seeksTabs: Bool {
+        let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        return prefs.tabs && Search.normalize(typed).count >= 2 && Calc.value(typed) == nil && Units.read(typed) == nil
+    }
+    private func seekTabs() {
+        guard seeksTabs, !tabsRead else { return }
+        tabsRead = true
+        let turn = tabsTurn
+        readTabs { [weak self] found,complete in
+            guard let self, self.tabsTurn == turn else { return }
+            // A busy browser may answer only in part. It is asked again with the next letter.
+            if !complete { self.tabsRead = false }
+            guard complete || found.count > self.tabs.count else { return }
+            self.tabs = found.enumerated().map { $1.entry($0) }
+            self.relist()
+        }
+    }
+    /// Their names are not kept once the search is closed.
+    func forgetTabs() {
+        tabsTurn += 1
+        tabsRead = false
+        tabs = []
+    }
+    func isOpen(_ entry: Entry) -> Bool { entry.kind == .app && open.contains(String(entry.id.dropFirst("app:".count))) }
     /// Reads the installed apps again now and then, away from the main thread. The search uses the last list until then.
     func load(after age: Double = 60) {
         guard !scanning, Date().timeIntervalSince(scanned) > age else { return }
@@ -92,7 +138,8 @@ final class RunModel: ObservableObject {
         }
     }
     func use(_ found: [Entry]) {
-        catalog = found
+        installed = found
+        catalog = prefs.own(found)
         relist()
     }
     /// A row that was chosen by hand stays chosen when the list is made again under it, and so do the acts on show.
@@ -113,17 +160,21 @@ final class RunModel: ObservableObject {
         menu = nil
     }
     private func usual(_ now: Date = Date()) -> [Entry] {
-        guard prefs.learns else { return [] }
-        return catalog.map { ($0,habits.weight($0.id,now:now)) }.filter { $0.1 > 0.05 }.sorted { $0.1 > $1.1 }.prefix(5).map(\.0)
+        let often = !prefs.learns ? [] : catalog.map { ($0,habits.weight($0.id,now:now)) }.filter { $0.1 > 0.05 }.sorted { $0.1 > $1.1 }.prefix(5).map(\.0)
+        // What is open fills the rest.
+        let known = Set(often.map(\.id)), apps = Dictionary(catalog.filter { $0.kind == .app }.map { ($0.id,$0) },uniquingKeysWith:{ first,_ in first })
+        return Array((often + open.compactMap { apps["app:" + $0] }.filter { !known.contains($0.id) }).prefix(most))
     }
     private func found(_ now: Date = Date()) -> [Entry] {
         let typed = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        let forms = Names.forms(typed)
         let near = catalog.compactMap { entry -> (Entry,Double)? in
             guard let score = Rank.score(query,entry.fields) else { return nil }
             // Of two that fit alike, an app is wanted more often than a setting.
-            return (entry,score + (entry.kind == .app ? 3 : 0) + (prefs.learns ? habits.bonus(entry.id,text,now:now) : 0))
+            return (entry,score + (entry.own.contains(where:forms.contains) ? 200 : 0) + (entry.kind == .app ? 3 : 0) + (prefs.learns ? habits.bonus(entry.id,text,now:now) : 0))
         }.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.title.localizedStandardCompare($1.0.title) == .orderedAscending }
-        var list = [Entry]()
+        // The name of a place that is searched, and what to look for there.
+        var list = prefs.spots.compactMap { $0.entry(typed) }
         if let amount = Units.entry(typed) { list.append(amount) }
         else if let value = Calc.value(typed) {
             let korean = Calc.korean(value)
@@ -132,13 +183,16 @@ final class RunModel: ObservableObject {
         let link = Address.entry(typed)
         // Safari.app is an address in form, but it names an app here.
         if let link, near.isEmpty { list.append(link) }
+        let pages = !seeksTabs ? [] : tabs.compactMap { tab in Rank.score(query,tab.fields).map { (tab,$0) } }.enumerated()
+            .sorted { ($1.element.1,$0.offset) < ($0.element.1,$1.offset) }.map(\.element.0)
         // One place to look further and one to ask, or all of them when nothing here fits.
-        let engines = [prefs.engine] + (near.isEmpty && list.isEmpty && filed.isEmpty && link == nil ? Engine.allCases.filter { $0 != prefs.engine } : [])
+        let engines = [prefs.engine] + (near.isEmpty && list.isEmpty && filed.isEmpty && pages.isEmpty && link == nil ? Engine.allCases.filter { $0 != prefs.engine } : [])
         let helpers = !prefs.asks ? [] : [prefs.assistant] + (engines.count > 1 ? Assistant.allCases.filter { $0 != prefs.assistant } : [])
         let after = engines.map { $0.entry(typed) } + helpers.map { $0.entry(typed) }
         // While files are looked for, rows are kept free for them. The apps above stay where they are when the files come in.
-        list += near.prefix(max(1,most-after.count-(seeks ? 2 : 0))).map(\.0)
+        list += near.prefix(max(1,most-after.count-(seeks ? 2 : 0)-min(2,pages.count))).map(\.0)
         if let link, !near.isEmpty { list.append(link) }
+        list += pages.prefix(max(2,most-after.count-list.count-min(2,filed.count)))
         list += filed
         return Array((list.prefix(max(0,most-after.count)) + after).prefix(most))
     }
@@ -157,6 +211,8 @@ final class RunModel: ObservableObject {
     }
     /// What an act is called on this row, as it would turn out now.
     func name(_ act: Act, _ entry: Entry) -> String {
+        if act == .nick, entry.kind == .link { return "바로가기에 추가" }
+        if act == .nick, entry.kind == .spot { return "바로가기 고치기" }
         guard let errand = outside.errand(entry,act,prefs) else { return act == .open ? entry.verb : act.name }
         let asked = entry.kind == .ask, verb = asked ? "묻기" : entry.verb
         if asked, errand.flag == nil, outside.helpers.values.contains(errand.app) { return "앱에서 " + verb }
@@ -175,8 +231,8 @@ final class RunModel: ObservableObject {
         let entry = shown[index]
         // A setting has no place in Finder, and a sum nothing to look at.
         guard acts(entry).contains(how) else { return }
-        // Sums, files and what is looked up on the web are not kept.
-        if prefs.learns, how == .open, [.app,.pane,.command].contains(entry.kind) {
+        // Sums, files and what is looked up on the web are not kept, nor a place that is opened in a private window.
+        if prefs.learns, how == .open, entry.nameable || (entry.kind == .spot && !prefs.secret) {
             habits.note(entry.id,text)
             habits.save(store)
         }
@@ -204,6 +260,30 @@ final class RunModel: ObservableObject {
         default: run(as:how)
         }
         return true
+    }
+    // MARK: - Names of one's own
+
+    /// Opens the settings where the row gets a name: a line for it, or the place it stands for already.
+    func nickname(_ entry: Entry) {
+        switch (entry.kind,entry.action) {
+        case (.spot,_): naming = String(entry.id.dropFirst("spot:".count))
+        case (.link,.open(let url)): addSpot(Spot(address:url.absoluteString))
+        default: addNick(entry)
+        }
+        pane = .own
+        openSettings()
+    }
+    func addNick(_ entry: Entry) {
+        guard entry.nameable else { return }
+        if !prefs.nicks.contains(where:{ $0.id == entry.id }) { prefs.nicks.append(Nick(id:entry.id,title:entry.title)) }
+        naming = entry.id
+    }
+    func addSpot(_ spot: Spot) {
+        var spot = spot
+        // A sample may be added twice, and each needs a place of its own.
+        spot.id = UUID().uuidString
+        prefs.spots.append(spot)
+        naming = spot.id
     }
     func forget() {
         habits = Habits()
@@ -247,11 +327,12 @@ final class RunModel: ObservableObject {
 
 /// The pages of the settings.
 enum Pane: String, CaseIterable {
-    case general, look, web, keys, clips, update
+    case general, look, own, web, keys, clips, update
     var name: String {
         switch self {
         case .general: return "일반"
         case .look: return "모양"
+        case .own: return "바로가기"
         case .web: return "웹과 AI"
         case .keys: return "단축키"
         case .clips: return "클립보드"

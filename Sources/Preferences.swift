@@ -110,6 +110,8 @@ struct Preferences: Codable, Equatable {
     var learns = true
     /// Look for files and folders as well.
     var files = true
+    /// Look for tabs of the open browsers as well.
+    var tabs = true
     /// The browser that opens addresses, by bundle identifier. Empty leaves it to macOS.
     var browser = ""
     /// Open them in a private window.
@@ -118,6 +120,9 @@ struct Preferences: Codable, Equatable {
     var asks = true
     var assistant = Assistant.chatgpt
     var via = Via.app
+    /// Names of one's own for apps, settings and commands, and for places on the web.
+    var nicks = [Nick]()
+    var spots = [Spot]()
     /// Only the keys that differ from the usual ones, by the name of what they do.
     var keys = [String:Shortcut]()
     var autoUpdate = false
@@ -147,11 +152,14 @@ struct Preferences: Codable, Equatable {
         engine = value(.engine,engine)
         learns = value(.learns,learns)
         files = value(.files,files)
+        tabs = value(.tabs,tabs)
         browser = value(.browser,browser)
         secret = value(.secret,secret)
         asks = value(.asks,asks)
         assistant = value(.assistant,assistant)
         via = value(.via,via)
+        nicks = value(.nicks,nicks)
+        spots = value(.spots,spots)
         keys = value(.keys,keys)
         autoUpdate = value(.autoUpdate,autoUpdate)
         clips = value(.clips,clips)

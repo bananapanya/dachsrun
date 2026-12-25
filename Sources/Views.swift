@@ -58,7 +58,7 @@ struct Row: View {
     @ObservedObject var model: RunModel
     @LocalState private var hovering = false
     private var chosen: Bool { model.selected == index }
-    private var local: Bool { [.app,.pane,.command,.file].contains(entry.kind) }
+    private var local: Bool { [.app,.pane,.command,.file,.spot,.tab].contains(entry.kind) }
     var body: some View {
         HStack(spacing:12) {
             EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
@@ -67,7 +67,10 @@ struct Row: View {
             }.font(Theme.font(Theme.sized(entry.kind == .sum ? 18 : 14),entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
-            Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
+            HStack(spacing:6) {
+                if model.isOpen(entry) { Circle().fill(chosen ? Color.ink : .accent).frame(width:Theme.sized(6),height:Theme.sized(6)).accessibilityHidden(true) }
+                Text(entry.detail + (model.isOpen(entry) ? " · 열려 있음" : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
+            }
             Text("⌘\(index+1)").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
         }
@@ -166,7 +169,7 @@ struct RootView: View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
                 ClearButton(shown:!model.text.isEmpty,size:Theme.sized(15)) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
@@ -238,6 +241,7 @@ struct SettingsView: View {
                 switch model.pane {
                 case .general: general
                 case .look: looks
+                case .own: OwnSettings(model:model)
                 case .web: web
                 case .keys: keys
                 case .clips: clipboard
@@ -258,9 +262,12 @@ struct SettingsView: View {
         Section("검색") {
             Toggle("파일과 폴더도 찾기",isOn:$model.prefs.files)
             note("홈 폴더에서 이름으로 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.")
+            Toggle("브라우저 탭도 찾기",isOn:$model.prefs.tabs)
+            if model.prefs.tabs, !clips.access { LabeledContent("탭을 읽는 권한") { Button("권한 허용…") { Reach.askControl() } } }
+            note("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.")
             Toggle("자주 여는 항목을 위로",isOn:$model.prefs.learns)
             HStack {
-                note("연 앱과 설정, 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 웹 검색은 저장하지 않습니다.")
+                note("연 앱, 설정, 바로가기와 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.")
                 Spacer()
                 Button("기록 지우기") { model.forget() }.disabled(model.habits.isEmpty)
             }

@@ -24,9 +24,9 @@ struct Field {
 }
 
 struct Entry: Identifiable {
-    enum Kind { case app, pane, sum, link, web, ask, command, file }
+    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab }
     enum Icon { case file(String), symbol(String) }
-    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look) }
+    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab) }
     let id: String
     let kind: Kind
     let title: String
@@ -35,6 +35,8 @@ struct Entry: Identifiable {
     let action: Action
     /// The title first, then other names.
     var fields = [Field]()
+    /// Names the user gave it, as they are compared. Typed whole, one of these comes before everything else.
+    var own = [[UInt16]]()
 
     static func app(_ name: String, _ others: [String], bundle: String, url: URL) -> Entry {
         let names = [name] + others.filter { $0 != name }

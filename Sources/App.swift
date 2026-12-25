@@ -163,6 +163,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.find = { [files] in files.find($0,$1) }
         model.running = { Self.running($0).isEmpty == false }
         model.look = Outside.read
+        model.readTabs = Tabs.read
+        model.readOpen = OpenApps.read
         Theme.use(model.prefs)
         model.changed = { [weak self] old in self?.apply(old) }
         model.choosingKey = { [weak self] choosing in
@@ -303,6 +305,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func act(_ entry: Entry, _ how: Act) {
         if let errand = model.outside.errand(entry,how,model.prefs) { run(errand); return }
+        if how == .nick { model.nickname(entry); return }
         if how != .open {
             switch (how,entry.file) {
             case (.reveal,let url?): NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -342,6 +345,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .settings: showSettings()
         case .update: checkUpdates()
         case .leave: NSApp.terminate(nil)
+        case .tab(let tab): if !tab.show() { toast("그 탭으로 가지 못했습니다. 이미 닫혔을 수 있습니다") }
         case .looks: model.pane = .look; showSettings()
         case .skin(let skin): model.prefs.skin = skin; toast("‘\(skin.name)’ 테마로 바꿨습니다")
         case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(look == .dark ? "로" : "으로") 바꿨습니다")
@@ -398,7 +402,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async { [weak self] in self?.panel.focusSearch() }
     }
-    private func hide() { if panel.isVisible { panel.orderOut(nil) } }
+    private func hide() { if panel.isVisible { panel.orderOut(nil); model.forgetTabs() } }
     func windowDidResignKey(_ notification: Notification) { if notification.object as? NSWindow === panel { hide() }
         if notification.object as? NSWindow === spread { hideWindows() }
         if notification.object as? NSWindow === clipPanel { hideClips() }

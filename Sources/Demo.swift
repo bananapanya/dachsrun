@@ -165,6 +165,18 @@ enum Demo {
         for _ in 0..<3 { model.search("크롬"); model.run() }
         model.search("메모"); model.run()
         search("","Usual")
+        model.readOpen = { ["com.google.Chrome","com.apple.Safari","com.bananapanya.dachsdeck","com.apple.iCal"] }
+        model.show(); panel.fit(model.shown.count); save("Open",panel)
+        let chrome = "/Applications/Google Chrome.app"
+        model.readTabs = { $0([Tab(title:"닥스훈트 산책 코스 - 네이버 블로그",browser:"Google Chrome",path:chrome,current:true),Tab(title:"크롬 확장 프로그램 문서",browser:"Google Chrome",path:chrome),
+                               Tab(title:"강아지 산책 시간",browser:"Safari",path:"/Applications/Safari.app")],true) }
+        search("산책","Tabs"); search("크롬","TabsAndApp")
+        model.prefs.spots = [Spot.samples[0],Spot(names:"업무 보드, 지라",address:"https://jira.example.com/board"),Spot(names:"블로그",address:"블로그 주소")]
+        model.prefs.nicks = [Nick(id:"app:com.google.Chrome",title:"Google Chrome",names:"업무용, 회사"),Nick(id:"app:gone",title:"지운 앱",names:"옛날")]
+        search("지도 강남역","Place"); search("업무","Names")
+        model.readTabs = { _ in }; model.readOpen = { [] }; model.show()
+        model.pane = .own; save("SettingsOwn",settings); model.pane = .general
+        model.prefs.spots = []; model.prefs.nicks = []
         search("기획","Files"); search("32평","Amount"); search("재시","Commands")
         model.search("닥스훈트 산책"); model.selected = model.shown.count-1; model.toggleMenu()
         panel.fit(model.menu?.count ?? 0,menu:true); save("Ask",panel)

@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("mac",mac),("look",look)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("mac",mac),("look",look)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look"]
     static func run(_ name: String?) {
@@ -127,7 +127,7 @@ enum Checks {
         let count = acted.count
         check(model.key(kVK_Return,[.command,.option]) && acted.count == count,"which an assistant without an app has not")
         model.search("naver.com")
-        check(model.acts(model.shown[0]) == [.open,.secret,.copy],"an address can be copied as before")
+        check(model.acts(model.shown[0]) == [.open,.secret,.copy,.nick],"an address can be copied as before")
         model.prefs.secret = true
         check(model.name(.open,model.shown[0]) == "시크릿 창에서 열기" && model.name(.secret,model.shown[0]) == "일반 창에서 열기","the names follow the usual way")
         model.search("없는 말입니다"); model.selected = 3; model.run()
@@ -618,14 +618,128 @@ enum Checks {
         check(first("클립보드",run) == "클립보드 기록" && first("ㅋㄹㅂㄷ",run) == "클립보드 기록" && first("clipboard",run) == "클립보드 기록" && run.key(kVK_Return,[]) && acted == [.clips],"the history opens from the search")
         check(!Paster.permission.isEmpty && Pane.allCases.contains(.clips),"the settings have a page for it")
     }
+    private static func own() {
+        check(Names.split(" 지라, 업무 ,,、회사,  ") == ["지라","업무","회사"] && Names.split(" , ").isEmpty,"names with commas between")
+        let map = Spot(names:"맵, 네이버 맵",address:"https://map.naver.com/p/search/{검색어}?c=1#top"), page = Spot(names:"일감",address:"jira.example.com/board")
+        check(map.problem == nil && page.problem == nil,"addresses that can be used")
+        check(map.url("강남역 1/2 & a+b#?")?.absoluteString == "https://map.naver.com/p/search/%EA%B0%95%EB%82%A8%EC%97%AD%201%2F2%20%26%20a%2Bb%23%3F?c=1#top","what is looked up stays in its slot")
+        check(map.home?.absoluteString == "https://map.naver.com/" && page.home?.absoluteString == "https://jira.example.com/board" && page.url("x") == nil,"the name alone opens the front page, or the address")
+        check(Spot(names:"a",address:"http://localhost:3000/?q=%s").url("b c")?.absoluteString == "http://localhost:3000/?q=b%20c"
+              && Spot(names:"a",address:"a.co/{query}/{query}").url("b")?.absoluteString == "https://a.co/b/b","the slots of others")
+        for address in ["","   ","메모","file:///etc/passwd","javascript:alert({검색어})","https://{검색어}.com/","https://{검색어}/","https://a.co{검색어}/","https://{검색어}@a.co/","https://a.co:80{검색어}/"] {
+            let spot = Spot(names:"a",address:address)
+            check(spot.problem != nil && spot.home == nil && spot.entry == nil && spot.url("evil.com") == nil && spot.entry("a b") == nil,"\(address) is refused")
+        }
+        check(Spot(names:" , ",address:"a.co").problem != nil,"a place needs a name")
+        for sample in Spot.samples { check(sample.problem == nil && sample.seeks && sample.url("닥스") != nil,"\(sample.names) can be used") }
+
+        let model = Demo.model()
+        model.prefs.asks = false
+        model.prefs.spots = [map,page,Spot(names:"맵",address:"")]
+        for typed in ["맵 강남역","네이버 맵  강남역","네이버맵 강남역","aoq 강남역"] {
+            model.search(typed)
+            check(model.shown.first?.id == "seek:" + map.id && model.shown.first?.title == "‘강남역’ 검색" && model.shown.first?.action == .open(map.url("강남역")!),"\(typed) looks for 강남역")
+        }
+        check(model.shown.filter { $0.kind == .web }.count == 2,"and the usual engine stays below")
+        model.search("맵스 강남역")
+        check(!model.shown.contains { $0.id.hasPrefix("seek:") },"only a whole name takes what follows")
+        model.search("맵 강남역"); model.run()
+        check(model.habits.isEmpty,"what is looked up is not kept")
+        for typed in ["일감","ㅇㄱ","dlfrka"] { check(first(typed,model) == "일감","\(typed) finds the place") }
+        check(model.acts(model.shown[0]).contains(.copy) && model.acts(model.shown[0]).contains(.nick) && model.shown[0].text == "https://jira.example.com/board" && model.name(.nick,model.shown[0]) == "바로가기 고치기","what can be done with it")
+        model.prefs.secret = true; model.search("일감"); model.run()
+        check(model.habits.isEmpty,"a place opened in a private window is not kept")
+        model.prefs.secret = false; model.search("일감"); model.run()
+        check(!model.habits.isEmpty,"an ordinary one is")
+        model.forget()
+
+        let chrome = "app:com.google.Chrome"
+        model.search("메모"); model.run()
+        model.prefs.nicks = [Nick(id:chrome,title:"Google Chrome",names:"메모, 업무용"),Nick(id:"app:gone",title:"없는 앱",names:"옛날")]
+        check(first("메모",model) == "Google Chrome" && model.shown.contains { $0.title == "메모" },"a name of one's own comes before the same name and before habits")
+        check(first("ㅇㅁㅇ",model) == "Google Chrome" && first("djqandyd",model) == "Google Chrome" && first("크롬",model) == "Google Chrome" && model.shown[0].detail == "앱 · 메모","initials, the other input source, and the old names")
+        model.search("옛날"); check(!model.shown.contains { $0.title == "없는 앱" },"what is not installed is not shown")
+        model.use(Demo.catalog()); check(first("업무용",model) == "Google Chrome","names stay when the apps are read again")
+        model.prefs.nicks = []
+        model.search("업무용"); check(!model.shown.contains { $0.id == chrome },"and go when they are removed")
+
+        var opened = 0
+        model.openSettings = { opened += 1 }
+        model.search("크롬"); model.nickname(model.chosen!); model.nickname(model.installed.first { $0.id == chrome }!)
+        check(model.prefs.nicks == [Nick(id:chrome,title:"Google Chrome")] && model.naming == chrome && model.pane == .own && opened == 2,"one line for each, however often")
+        model.search("a.example.com"); let count = model.prefs.spots.count
+        check(model.name(.nick,model.shown[0]) == "바로가기에 추가","an address can be kept")
+        model.nickname(model.shown[0])
+        check(model.prefs.spots.count == count+1 && model.prefs.spots.last?.address == "https://a.example.com" && model.naming == model.prefs.spots.last?.id,"it becomes a place without a name yet")
+        model.addSpot(Spot.samples[0]); model.addSpot(Spot.samples[0])
+        check(Set(model.prefs.spots.map(\.id)).count == model.prefs.spots.count,"the same sample twice is two places")
+        let data = try! JSONEncoder().encode(model.prefs), back = try! JSONDecoder().decode(Preferences.self,from:data)
+        check(back == model.prefs && back.spots.count == count+3,"names are saved")
+        check(try! JSONDecoder().decode(Preferences.self,from:Data(#"{"rows":7}"#.utf8)).spots.isEmpty,"settings from before have none")
+    }
+    private static func tabs() {
+        struct Part { var tab = false; var title = ""; var current = false; var parts = [Int](); var silent = false }
+        // 0 window, 1 toolbar, 2 strip, 3 and 4 tabs, 5 a group with tab 6, 7 the page with tabs of its own.
+        var parts = [Part(parts:[1,7]),Part(parts:[2]),Part(parts:[3,4,5]),Part(tab:true,title:"깃허브 - 메모리 사용량 - 120MB",current:true),Part(tab:true,title:"닥스훈트 산책"),Part(parts:[6]),Part(tab:true,title:"회의록"),Part()]
+        func read() -> (tabs:[(node:Int,title:String,current:Bool)],complete:Bool) {
+            TabStrip.tabs(in:0,read:{ parts[$0].silent ? nil : .init(isTab:parts[$0].tab,title:parts[$0].title,current:parts[$0].current,children:parts[$0].parts) })
+        }
+        check(read().tabs.map(\.title) == ["깃허브","닥스훈트 산책","회의록"] && read().tabs.map(\.current) == [true,false,false] && read().complete,"tabs in a strip and in a group, without the notes")
+        parts[4].silent = true
+        check(read().tabs.count == 2 && !read().complete,"one that does not answer is known to be missing")
+        check(!TabStrip.tabs(in:0,expired:{ true },read:{ _ in TabStrip.Element<Int>() }).complete,"time runs out")
+
+        let model = Demo.model(), chrome = "/Applications/Google Chrome.app"
+        let some = [Tab(title:"닥스훈트 산책 기록",browser:"Google Chrome",path:chrome,current:true),Tab(title:"메모 정리하는 법",browser:"Google Chrome",path:chrome),Tab(title:"주간 메모",browser:"Safari",path:"/Applications/Safari.app")]
+        var asked = 0, answer: (([Tab],Bool) -> Void)?
+        model.readTabs = { asked += 1; answer = $0 }
+        model.show(); model.search("ㅁ")
+        check(asked == 0,"one letter reads no tabs")
+        model.search("메모"); model.search("메모 "); model.search("메모")
+        check(asked == 1,"they are read once")
+        let apps = model.shown.filter { $0.kind == .app }.map(\.id)
+        answer?(some,true)
+        check(model.shown.filter { $0.kind == .tab }.map(\.title) == ["메모 정리하는 법","주간 메모"] && model.shown.first?.title == "메모" && apps.first == model.shown.first?.id,"tabs come after the app, the best first")
+        check(model.shown.count <= RunModel.most && model.shown.suffix(2).allSatisfy { [.web,.ask].contains($0.kind) },"and leave room for the web")
+        model.search("ekrtmgnsxm")
+        check(model.shown.first?.kind == .tab && model.shown.first?.detail == "Google Chrome · 보는 중" && model.acts(model.shown[0]) == [.open] && model.name(.open,model.shown[0]) == "탭으로 이동","found with the other input source, with the tab on show marked")
+        check(model.shown.filter { $0.kind == .web }.count == 1,"a tab counts as something found")
+        var gone: Entry?
+        model.act = { entry,_ in gone = entry }
+        model.run()
+        check(gone?.action == .tab(some[0]) && model.habits.isEmpty,"a tab is opened and not kept")
+        check(!some[0].show(),"a tab without a window cannot be shown")
+        model.search("12*34"); check(!model.shown.contains { $0.kind == .tab },"no tabs for a sum")
+        model.show(); model.search("닥스훈트")
+        check(asked == 2 && !model.shown.contains { $0.kind == .tab },"forgotten when the search opens again")
+        let late = answer
+        model.show(); late?(some,true); model.search("닥스훈트")
+        check(!model.shown.contains { $0.kind == .tab },"an answer from before is dropped")
+        answer?([some[0]],false); check(model.shown.contains { $0.kind == .tab },"a part is shown")
+        model.search("닥스훈트 산"); check(asked == 4,"and the rest is asked for again")
+        model.prefs.tabs = false
+        model.show(); model.search("닥스훈트"); check(asked == 4 && !model.shown.contains { $0.kind == .tab },"none while that is off")
+        let many = (0..<40).map { Tab(title:"메모 \($0)",browser:"Safari",path:"") }
+        model.prefs.tabs = true; model.show(); model.search("메모"); answer?(many,true)
+        check(model.shown.count == RunModel.most && Set(model.shown.map(\.id)).count == RunModel.most && model.shown.first?.title == "메모","many tabs leave the app on top")
+
+        model.prefs.learns = false
+        model.readOpen = { ["com.apple.Notes","com.google.Chrome","com.example.unknown"] }
+        model.show()
+        check(model.shown.map(\.title) == ["메모","Google Chrome"] && model.shown.allSatisfy(model.isOpen),"open apps before anything is typed")
+        model.search("계산기"); check(!model.isOpen(model.shown[0]),"an app that is not open")
+        model.prefs.learns = true
+        model.search("크롬"); model.act = { _,_ in }; model.run(); model.show()
+        check(model.shown.map(\.title) == ["Google Chrome","메모"],"what is opened often first, and nothing twice")
+    }
     private static func acts() {
         let model = Demo.model()
         var acted = [(String,Act)](), closed = 0
         model.act = { acted.append(($0.title,$1)) }
         model.close = { closed += 1 }
         model.search("메모")
-        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.reveal,.copy,.path],"⌘K shows what can be done with an app")
-        check(model.key(kVK_DownArrow,[]) && model.picked == 1 && model.selected == 0 && model.key(kVK_UpArrow,[]) && model.key(kVK_UpArrow,[]) && model.picked == 3,"arrows choose among the acts")
+        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.reveal,.copy,.path,.nick],"⌘K shows what can be done with an app")
+        check(model.key(kVK_DownArrow,[]) && model.picked == 1 && model.selected == 0 && model.key(kVK_UpArrow,[]) && model.key(kVK_UpArrow,[]) && model.picked == 4,"arrows choose among the acts")
         check(model.key(kVK_ANSI_1,.command) == false || acted.isEmpty,"numbers open nothing behind the acts")
         check(model.key(kVK_Escape,[]) && model.menu == nil && model.text == "메모" && closed == 0,"esc goes back to the list first")
         model.running = { _ in true }
@@ -644,7 +758,7 @@ enum Checks {
         model.search("naver.com")
         check(model.key(kVK_ANSI_C,.command) && acted.last! == ("https://naver.com",.copy) && model.shown[0].text == "https://naver.com","and on an address the address")
         model.search("와이파이")
-        check(model.acts(model.shown[0]) == [.open] && model.shown[0].verb == "열기","a setting can only be opened")
+        check(model.acts(model.shown[0]) == [.open,.nick] && model.shown[0].verb == "열기","a setting can be opened and named")
         // Keys can be changed.
         model.search("메모")
         model.prefs.set(.reveal,Shortcut(code:kVK_ANSI_R,flags:cmdKey))
@@ -653,9 +767,9 @@ enum Checks {
         check(saved.key(.reveal).label == "⌘R" && saved.key(.look) == Act.look.standard && saved.keys.count == 1,"and is kept")
         model.prefs.set(.reveal,Act.reveal.standard); model.prefs.set(.menu,.off)
         check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
-        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","⌘K","⌘,"],"the usual keys")
+        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","끔","⌘K","⌘,"],"the usual keys")
         let taken = Preferences().taken(besides:.look)
-        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 11,"the usual keys get along")
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 12,"the usual keys get along")
         for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
                     Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
             check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
@@ -736,6 +850,15 @@ enum Checks {
         let since = Date(), files = Files.find("Desktop")
         print(String(format:"%d files named Desktop, found in %.0f ms",files.count,Date().timeIntervalSince(since)*1000))
         check(files.allSatisfy { $0.kind == .file && Files.keeps($0.id.dropFirst(5).description,home:NSHomeDirectory()) },"files of this Mac, from the home folder only")
+        // Only how many there are: their names are nobody's business here. Nothing is pressed.
+        var tabs: ([Tab],Bool)?
+        let asked = Date()
+        Tabs.read { tabs = ($0,$1) }
+        while tabs == nil, Date().timeIntervalSince(asked) < 3 { RunLoop.main.run(until:Date()+0.01) }
+        print(String(format:"%d tabs, %d on show, read in %.0f ms%@",tabs?.0.count ?? 0,tabs?.0.filter(\.current).count ?? 0,Date().timeIntervalSince(asked)*1000,Reach.control ? "" : " (no permission to read them)"))
+        check(tabs != nil,"browsers answer or are left behind")
+        let open = OpenApps.read()
+        check(open.contains("com.apple.finder") && Set(open).count == open.count,"the apps that are open")
         let outside = Outside.read()
         print("browsers:",outside.browsers.map(\.name).joined(separator:", "),"· usual:",outside.name(outside.usual),"· assistants with an app:",
               Assistant.allCases.filter { outside.helpers[$0] != nil }.map(\.name).joined(separator:", "))

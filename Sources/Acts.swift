@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
 enum Act: String, CaseIterable {
-    case open, reveal, look, copy, path, secret, other, quit, menu, settings
+    case open, reveal, look, copy, path, secret, other, quit, nick, menu, settings
     static let editable = allCases.filter { $0 != .open }
 
     var name: String {
@@ -16,6 +16,7 @@ enum Act: String, CaseIterable {
         case .secret: return "시크릿 창에서 열기"
         case .other: return "앱과 웹 바꿔 열기"
         case .quit: return "앱 종료"
+        case .nick: return "별명 짓기"
         case .menu: return "동작 메뉴"
         case .settings: return "설정"
         }
@@ -30,6 +31,7 @@ enum Act: String, CaseIterable {
         case .secret: return "eye.slash"
         case .other: return "arrow.left.arrow.right"
         case .quit: return "xmark.circle"
+        case .nick: return "character.cursor.ibeam"
         case .menu: return "ellipsis.circle"
         case .settings: return "gearshape"
         }
@@ -45,7 +47,7 @@ enum Act: String, CaseIterable {
         // Next to ⇧⌘N, which opens such a window in the browsers themselves.
         case .secret: return Shortcut(code:kVK_Return,flags:cmdKey | shiftKey)
         case .other: return Shortcut(code:kVK_Return,flags:cmdKey | optionKey)
-        case .quit: return .off
+        case .quit, .nick: return .off
         case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
         case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
         }
@@ -67,6 +69,7 @@ extension Entry {
         case .power, .update, .leave: return "실행"
         case .ask: return "묻기"
         case .skin, .look: return "바꾸기"
+        case .tab: return "탭으로 이동"
         default: return kind == .web ? "검색" : "열기"
         }
     }
@@ -74,18 +77,18 @@ extension Entry {
     var text: String? {
         switch action {
         case .copy(let text): return text
-        case .open(let url): return kind == .link ? url.absoluteString : nil
+        case .open(let url): return kind == .link || kind == .spot ? url.absoluteString : nil
         default: return nil
         }
     }
     /// Every act that makes sense here, the one for ↩ first. A private window only where the browser has one, the other of app and web only where both are.
     func acts(running: Bool = false, hides: Bool = false, both: Bool = false) -> [Act] {
         switch action {
-        case .app: return [.open,.reveal,.copy,.path] + (running ? [.quit] : [])
+        case .app: return [.open,.reveal,.copy,.path,.nick] + (running ? [.quit] : [])
         case .file: return [.open,.reveal,.look,.copy,.path]
-        case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link ? [.copy] : [])
+        case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link || kind == .spot ? [.copy,.nick] : [])
         case .ask: return [.open] + (both ? [.other] : []) + (hides ? [.secret] : [])
-        default: return [.open]
+        default: return [.open] + (nameable ? [.nick] : [])
         }
     }
 }
