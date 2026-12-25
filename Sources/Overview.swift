@@ -166,7 +166,8 @@ final class OverviewModel: ObservableObject {
         guard !desk.full, !from.full else { note = "전체 화면은 옮길 수 없습니다"; return }
         guard desk.shown, from.shown else { carry(window,desk); return }
         guard move(window,desk) else { note = "‘\(window.name)’ 창을 옮기지 못했습니다"; return }
-        note = "‘\(window.name)’ 창을 \(desk.title(displays))로 옮겼습니다"
+        let place = desk.title(displays)
+        note = "‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다"
         if let place = all.firstIndex(where:{ $0.id == window.id }) { all[place].desk = desk.id }
         arrange()
         selected = window.id

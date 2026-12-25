@@ -318,7 +318,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case (.quit,let url?):
                 let open = Self.running(url)
                 // The app may still ask about what is not saved, and stay.
-                toast(!open.isEmpty && open.allSatisfy { $0.terminate() } ? "‘\(entry.title)’에 종료를 요청했습니다" : "‘\(entry.title)’ 종료하지 못했습니다")
+                toast(!open.isEmpty && !open.map({ $0.terminate() }).contains(false) ? "‘\(entry.title)’에 종료를 요청했습니다" : "‘\(entry.title)’ 종료하지 못했습니다")
             case (.copy,let url?):
                 // As Finder copies it: the file for a folder, its name for a text.
                 let item = NSPasteboardItem()
@@ -355,7 +355,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .snap(let snap): if let problem = Reach.lay(Reach.current(),snap) { toast(problem) }
         case .looks: model.pane = .look; showSettings()
         case .skin(let skin): model.prefs.skin = skin; toast("‘\(skin.name)’ 테마로 바꿨습니다")
-        case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(look == .dark ? "로" : "으로") 바꿨습니다")
+        case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(Hangul.toward(look.name)) 바꿨습니다")
         }
     }
     private func copy(_ text: String, _ done: String) {
@@ -420,6 +420,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func toggle() { if panel.isVisible { hide() } else { show() } }
     private func show() {
+        // The window on its way would lose the keys that carry it.
+        guard !carrying else { return }
         hideClips()
         Icons.forget()
         model.show()
@@ -529,7 +531,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             carrying = false
             showWindows()
             if overview.windows.contains(where:{ $0.id == window.id }) { overview.selected = window.id }
-            overview.note = problem.map { "‘\(window.name)’ 창을 옮기지 못했습니다 · " + $0 } ?? "‘\(window.name)’ 창을 \(place)로 옮겼습니다"
+            overview.note = problem.map { "‘\(window.name)’ 창을 옮기지 못했습니다 · " + $0 } ?? "‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다"
         }
     }
     /// To the other display. The window keeps its place there as far as it fits.

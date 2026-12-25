@@ -207,6 +207,8 @@ enum Address {
         guard text.count <= 2000, !text.contains(where:\.isWhitespace) else { return nil }
         if text.range(of:#"^https?://[^/]+"#,options:[.regularExpression,.caseInsensitive]) != nil { return URL(string:text) }
         if text.range(of:#"^localhost(:\d{1,5})?(/.*)?$"#,options:[.regularExpression,.caseInsensitive]) != nil { return URL(string:"http://"+text) }
+        // A router or a machine nearby, which seldom has https.
+        if text.range(of:#"^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)(:\d{1,5})?([/?#].*)?$"#,options:.regularExpression) != nil { return URL(string:"http://"+text) }
         guard text.range(of:#"^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(:\d{1,5})?([/?#].*)?$"#,options:[.regularExpression,.caseInsensitive]) != nil else { return nil }
         return URL(string:"https://"+text)
     }

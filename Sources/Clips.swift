@@ -22,6 +22,8 @@ final class ClipModel: ObservableObject {
     var days = 30 { didSet { if days != oldValue { prune() } } }
     /// Each clip as the search reads it, kept while the list is open.
     private var fields = [UUID:[[UInt16]]]()
+    /// When the list was opened, while it is.
+    private var opened: Date?
 
     var close: () -> Void = {}
     var toast: (String) -> Void = { _ in }
@@ -46,12 +48,17 @@ final class ClipModel: ObservableObject {
     // MARK: - The list
 
     func show() {
+        opened = Date()
         text = ""
+        let before = selected
         refresh()
         selected = shown.first?.id
+        // The picture was let go of when the list closed, and choosing the same row again would not bring it back.
+        if selected == before { look() }
     }
     /// Lets go of what only an open list needs.
     func rest() {
+        opened = nil
         fields = [:]
         picture = nil
     }
@@ -101,9 +108,11 @@ final class ClipModel: ObservableObject {
     // MARK: - Taking and keeping
 
     func take(_ captured: Captured) {
-        let clip = history.add(captured)
+        let untouched = selected == shown.first?.id, clip = history.add(captured)
         fields[clip.id] = nil
         prune()
+        // Copied just before the list opened and taken in just after, it is what ↩ is meant for. A row chosen by hand stays, and so does the first one when copies come in later.
+        if untouched, let opened, captured.clip.used <= opened { selected = shown.first?.id }
     }
     func prune() {
         history.prune(days:days)
@@ -177,7 +186,8 @@ final class ClipModel: ObservableObject {
             // With letters marked in the field, ⌘C copies those.
             case kVK_ANSI_C: guard !marked, chosen != nil else { return false }; if !repeated { copy() }
             case kVK_ANSI_P: if !repeated { pin() }
-            case kVK_Delete, kVK_ForwardDelete: remove()
+            // Nothing brings a clip back, so a held key removes only one.
+            case kVK_Delete, kVK_ForwardDelete: if !repeated { remove() }
             case kVK_UpArrow: selected = shown.first?.id
             case kVK_DownArrow: selected = shown.last?.id
             default: return false

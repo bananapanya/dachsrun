@@ -474,7 +474,14 @@ final class ClipHistory {
         guard let vault else { return }
         disk.async { ids.forEach(vault.remove) }
     }
-    func clear() { drop(Set(clips.map(\.id))) }
+    /// Everything goes, also files that could not be read.
+    func clear() {
+        clips = []
+        damaged = 0
+        lock.lock(); loose = [:]; lock.unlock()
+        guard let vault else { return }
+        disk.async { Vault.wipe(vault.folder) }
+    }
     var bytes: Int { clips.reduce(0) { $0 + $1.bytes } }
 
     /// Pinned clips never leave on their own. Zero days keeps the rest until there are too many.

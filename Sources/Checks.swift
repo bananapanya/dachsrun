@@ -34,6 +34,9 @@ enum Checks {
         check(Rank.score(Query("a"),[Field("Safari")]) == nil,"one letter inside a word finds nothing")
         check(Rank.score(Query("없는말"),[Field("메모")]) == nil && Rank.score(Query(""),[Field("메모")]) == nil,"no match, no search")
         check(Rank.score(Query("메모"),[Field("메모")])! > Rank.score(Query("메모"),[Field("스티커 메모")])!,"the whole name comes first")
+        for (word,wanted) in [("라이트","로"),("다크","로"),("자동","으로"),("서울","로"),("데스크탑 1","로"),("데스크탑 2","로"),("데스크탑 3","으로"),("데스크탑 6","으로"),("데스크탑 10","으로"),("","로")] {
+            check(Hangul.toward(word) == wanted,"\(word)\(wanted), not \(Hangul.toward(word))")
+        }
         check(Field("Visual Studio Code").starts == [0,6,12] && Field("DachsRun").starts == [0,5] && Field("Wi-Fi").starts == [0,3],"where words begin")
         model.search("없는 말입니다")
         check(model.shown.map(\.id) == ["web:google","web:naver","web:youtube","ask:chatgpt","ask:claude","ask:gemini"],"every engine and assistant when nothing fits")
@@ -71,7 +74,8 @@ enum Checks {
         check(Engine.naver.url("닥스").absoluteString == "https://search.naver.com/search.naver?query=%EB%8B%A5%EC%8A%A4","Hangul is escaped")
         check(Address.url("github.com/bananapanya")?.absoluteString == "https://github.com/bananapanya" && Address.url("HTTPS://a.co")?.host == "a.co"
               && Address.url("localhost:3000")?.absoluteString == "http://localhost:3000","addresses")
-        for text in ["hello","a b.com","1.5","file:///etc/passwd","javascript:alert(1)","https://","-a.com"] { check(Address.url(text) == nil,"\(text) is no address") }
+        check(Address.url("192.168.0.1")?.absoluteString == "http://192.168.0.1" && Address.url("10.0.0.7:8080/a?b=1")?.absoluteString == "http://10.0.0.7:8080/a?b=1","a machine nearby by its number")
+        for text in ["192.168.0","192.168.0.256","1.2.3.4.5","1.2.3.4a","1..2.3","hello","a b.com","1.5","file:///etc/passwd","javascript:alert(1)","https://","-a.com"] { check(Address.url(text) == nil,"\(text) is no address") }
         let model = Demo.model()
         check(first("naver.com",model) == "https://naver.com","an address comes first")
     }
@@ -90,6 +94,7 @@ enum Checks {
         check(prefs.browser.isEmpty && !prefs.secret && prefs.asks && prefs.assistant == .chatgpt && prefs.via == .app,"the usual browser, an ordinary window, the app first")
         check(does(link) == Errand(url:page) && does(search)?.url == Engine.naver.url("닥스") && does(link,.copy) == nil && does(link,.other) == nil && does(Demo.catalog()[0]) == nil,"an address goes to the browser of macOS")
         check(does(link,.secret)?.url == nil && does(link,.secret)?.problem?.contains("Safari") == true && !outside.hides(prefs),"Safari opens no private window when told, and nothing is opened in its place")
+        check(does(link,.secret)?.problem?.contains("설정 › \(Pane.web.name)에서") == true,"with the name of the page where another browser is chosen")
         prefs.browser = chrome
         check(does(link) == Errand(url:page,app:chrome) && does(link,.secret) == Errand(url:page,app:chrome,flag:"--incognito") && outside.hides(prefs),"a chosen browser, and its private window")
         prefs.secret = true
@@ -537,7 +542,7 @@ enum Checks {
         disk.add(later); disk.update(kept.id) { $0.pinned = true }; disk.settle()
         check(ClipHistory(vault:vault).clips.map(\.text) == ["https://example.com","비밀 아닌 글"] && ClipHistory(vault:vault).clips.last?.pinned == true,"what is added and changed is on disk")
         disk.clear(); disk.settle()
-        check(ClipHistory(vault:vault).clips.isEmpty,"and what is cleared is gone from it")
+        check(ClipHistory(vault:vault).clips.isEmpty && !Vault.holds(home),"and what is cleared is gone from it, with what could not be read")
         Vault.wipe(home)
         check(!Vault.holds(home) && (try? FileManager.default.contentsOfDirectory(atPath:home.path))?.isEmpty == true,"a folder is emptied without its key")
 
@@ -599,20 +604,36 @@ enum Checks {
         model.search("")
         let top = model.chosen!
         check(model.key(kVK_ANSI_P,.command) && model.chosen?.pinned == false && model.key(kVK_ANSI_P,.command) && model.chosen?.pinned == true && model.chosen?.id == top.id,"⌘P pins and lets go")
+        check(model.key(kVK_Delete,.command,repeated:true) && model.shown.count == 6,"a held ⌘⌫ removes no more than one")
         check(model.key(kVK_Delete,.command) && model.shown.count == 5 && !model.shown.contains { $0.id == top.id } && model.chosen == model.shown.first,"⌘⌫ removes the chosen copy")
         _ = model.key(kVK_DownArrow,.command)
         check(model.key(kVK_Delete,.command) && model.shown.count == 4 && model.chosen == model.shown.last,"the last one too, and the one before is chosen")
         model.search("미리보기")
         check(model.chosen?.kind == .image && model.key(kVK_Return,.shift) && own.data(forType:.png) != nil,"without formatting an image is still an image")
         check(model.key(kVK_ANSI_Comma,.command) && settings == 1,"⌘, opens the settings")
-        model.search(""); model.take(made("방금 복사"))
+        var fresh = made("방금 복사"); fresh.clip.used = Date()+1
+        model.search(""); model.take(fresh)
         check(model.shown.first?.text == "방금 복사" && model.count == model.shown.count,"a new copy shows up at once")
-        model.take(made("그저께 복사",ago:86400*2)); model.take(made("그저께 고정",ago:86400*2))
-        check(model.chosen?.kind == .image && model.shown.first?.text == "그저께 고정","what was chosen stays chosen while copies come in")
+        check(model.chosen?.kind == .image,"what was chosen stays chosen while copies come in")
+        model.rest(); model.take(made("그저께 복사",ago:86400*2)); model.take(made("그저께 고정",ago:86400*2))
+        check(model.chosen?.kind == .image && model.shown.first?.text == "그저께 고정","also while the list is closed")
         model.selected = model.shown.first?.id; _ = model.key(kVK_ANSI_P,.command)
         check(model.shown.first?.pinned == true && model.shown.contains { $0.text == "그저께 복사" },"thirty days keep the day before yesterday")
         model.days = 1
         check(!model.shown.contains { $0.text == "그저께 복사" } && model.shown.contains { $0.text == "그저께 고정" },"a shorter time lets the old ones go, but not a pinned one")
+        // Opened, closed and opened again.
+        func shows() -> Bool { let end = Date()+3; while model.picture == nil, Date() < end { RunLoop.main.run(until:Date()+0.01) }; return model.picture?.id == model.chosen?.id }
+        model.search("미리보기"); let seen = model.chosen!.id; _ = model.key(kVK_ANSI_C,.command)
+        model.show(); check(model.chosen?.id == seen && shows(),"the picture of the first row is there when the list opens")
+        model.rest(); check(model.picture == nil,"it is let go of when the list closes")
+        model.show(); check(model.chosen?.id == seen && shows(),"and is back when it opens again")
+        var quick = made("열기 직전에 복사"); quick.clip.used = Date()
+        model.rest(); model.show(); model.take(quick)
+        check(model.chosen?.text == "열기 직전에 복사","what was copied just before the list opened is chosen, though it comes in after")
+        var after = made("연 뒤에 복사"); after.clip.used = Date()+1; model.take(after)
+        check(model.shown.first?.text == "연 뒤에 복사" && model.chosen?.text == "열기 직전에 복사","what is copied later moves nothing")
+        model.show(); _ = model.key(kVK_DownArrow,[]); let hand = model.selected; quick = made("늦게 온 것"); quick.clip.used = Date()-1; model.take(quick)
+        check(model.selected == hand,"nor does it when a row was chosen by hand")
         model.clear()
         check(model.shown.isEmpty && model.count == 0 && model.bytes == 0 && model.chosen == nil,"everything can be cleared")
         check(ClipView.about(Clip(kind:.text,text:"가나\n다",app:"메모",used:now-125,pinned:true),now:now) == "글 · 메모 · 2분 전 · 4자 · 2줄 · 고정"
@@ -730,6 +751,11 @@ enum Checks {
         check(!model.shown.contains { $0.kind == .tab },"an answer from before is dropped")
         answer?([some[0]],false); check(model.shown.contains { $0.kind == .tab },"a part is shown")
         model.search("닥스훈트 산"); check(asked == 4,"and the rest is asked for again")
+        let extra = Tab(title:"닥스훈트 산책 준비물",browser:"Safari",path:"")
+        model.selected = model.shown.firstIndex { $0.kind == .tab }!; model.toggleMenu()
+        answer?([extra,some[0]],true)
+        check(model.chosen?.action == .tab(some[0]) && model.menu != nil && model.shown.filter { $0.kind == .tab }.count == 2,"a chosen tab stays chosen when others come before it")
+        model.forget(); check(!model.shown.contains { $0.kind == .tab },"no name of a tab is left once the search is closed")
         model.prefs.tabs = false
         model.show(); model.search("닥스훈트"); check(asked == 4 && !model.shown.contains { $0.kind == .tab },"none while that is off")
         let many = (0..<40).map { Tab(title:"메모 \($0)",browser:"Safari",path:"") }
@@ -779,7 +805,7 @@ enum Checks {
         check(model.acts(model.shown[2]) == [.open,.left,.right,.full,.shut] && model.acts(model.shown[3]) == [.open] && model.name(.open,model.shown[2]) == "창으로 이동","what can be done with a window here, and with one on another desktop")
         let late = answer
         model.show(); model.forget(); late?(later)
-        check(model.windows.isEmpty,"an answer from before is dropped")
+        check(model.windows.isEmpty && !model.shown.contains { $0.kind == .window },"an answer from before is dropped, and no name of a window is left")
 
         // While something is typed.
         model.show(); model.search("vsc")
@@ -863,11 +889,14 @@ enum Checks {
                               ("3월 1일까지",["66일 남음","2027년 3월 1일 월요일","66"]),("2026-12-20까지",["5일 지남","2026년 12월 20일 일요일","-5"]),("2027-01-31 + 1개월",["2027년 2월 28일 일요일","65일 남음","2027-02-28"]),
                               ("2027-03-01 - 1주",["2027년 2월 22일 월요일","59일 남음","2027-02-22"]),("3월 1일 100일 뒤",["2027년 6월 9일 수요일","166일 남음","2027-06-09"]),
                               ("오늘부터 100일째",["2027년 4월 3일 토요일","99일 남음","2027-04-03"]),("2026-12-25 ~ 2027-03-01",["66일","9주 3일 · 첫날 포함 67일","66"]),
-                              ("12월 30일부터 1월 2일까지",["3일","첫날 포함 4일","3"]),("2028년 2월 29일",["2028년 2월 29일 화요일","431일 남음","2028-02-29"])] {
+                              ("12월 30일부터 1월 2일까지",["3일","첫날 포함 4일","3"]),
+                              ("3월 1일부터 오늘까지",["299일","42주 5일 · 첫날 포함 300일","299"]),("12월 1일 ~ 오늘",["24일","3주 3일 · 첫날 포함 25일","24"]),("3월 1일 ~ 2026-12-25",["299일","42주 5일 · 첫날 포함 300일","299"]),
+                              ("2월 29일 ~ 오늘",["1,030일","147주 1일 · 첫날 포함 1,031일","1030"]),("2028-03-01 ~ 2월 29일",["1,460일","208주 4일 · 첫날 포함 1,461일","1460"]),("2027-03-01 ~ 2026-12-25",["-66일","9주 3일 · 첫날 포함 67일","-66"]),
+                              ("오늘부터 100일 뒤",["2027년 4월 4일 일요일","100일 남음","2027-04-04"]),("3월 1일부터 2주 후",["2027년 3월 15일 월요일","80일 남음","2027-03-15"]),("오늘부터 3일 전",["2026년 12월 22일 화요일","3일 지남","2026-12-22"]),("2028년 2월 29일",["2028년 2월 29일 화요일","431일 남음","2028-02-29"])] {
             check(shows(text) == wanted,"\(text) is \(wanted), not \(shows(text))")
         }
         check(shows("2월 29일").first == "2028년 2월 29일 화요일","29 February waits for a leap year")
-        for text in ["","일","뒤","3일","100일","오늘부터 100일","2027-02-30","2월 30일","13월 1일","2027-3/1","0000-01-01","99999999일 뒤","999999년 뒤","3000년 전","1234","기획안","3분 뒤","2 - 1","오늘 회의","내일까지 보고서","~","오늘~","1.2.3"] {
+        for text in ["","일","뒤","3일","100일","오늘부터 100일","2027-02-30","2월 30일","13월 1일","2027-3/1","0000-01-01","99999999일 뒤","999999년 뒤","3000년 전","1234","기획안","3분 뒤","2 - 1","오늘 회의","오늘부터 회의","오늘부터 뒤","내일까지 보고서","~","오늘~","1.2.3"] {
             check(shows(text).isEmpty,"\(text) is no date, not \(shows(text))")
         }
         let model = Demo.model()

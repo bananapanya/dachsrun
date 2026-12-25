@@ -128,7 +128,7 @@ struct Outside: Equatable {
         let id = browser(prefs)
         guard secret else { return Errand(url:url,app:id == prefs.browser ? id : "") }
         // Never in an ordinary window instead: that would leave what was to stay out of the history in it.
-        guard let flag = Browsers.flags[id] else { return Errand(problem:"\(name(id))에서는 시크릿 창을 바로 열 수 없습니다. 설정 › 웹에서 다른 브라우저를 고르세요.") }
+        guard let flag = Browsers.flags[id] else { return Errand(problem:"\(name(id))에서는 시크릿 창을 바로 열 수 없습니다. 설정 › \(Pane.web.name)에서 다른 브라우저를 고르세요.") }
         return Errand(url:url,app:id,flag:flag)
     }
 }

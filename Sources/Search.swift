@@ -46,6 +46,12 @@ enum Hangul {
         return [finals[pair.0],pair.1]
     }
 
+    /// 로 after a vowel or ㄹ and 으로 after any other letter: 라이트로, 자동으로, 데스크탑 3으로. A digit counts as it is read.
+    static func toward(_ text: String) -> String {
+        guard let last = text.precomposedStringWithCanonicalMapping.utf16.last else { return "로" }
+        return isSyllable(last) && ![0,8].contains(Int(last - 0xAC00)%28) || "036".utf16.contains(last) ? "으로" : "로"
+    }
+
     // Two-set keyboard, for a word typed while the wrong input source was on.
     private static let keys: [Character:UInt16] = Dictionary(uniqueKeysWithValues:zip(
         Array("rRseEfaqQtTdwWczxvgkoiOjpuPhynbml"),Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎㅏㅐㅑㅒㅓㅔㅕㅖㅗㅛㅜㅠㅡㅣ".utf16)))

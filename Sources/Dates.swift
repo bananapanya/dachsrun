@@ -1,6 +1,6 @@
 import Foundation
 
-/// Days counted from a date, or left until one: 100일 뒤, 3주 전, 3월 1일, 2027-03-01까지, 12월 25일 ~ 1월 3일. Worked out here, with nothing looked up.
+/// Days counted from a date, or left until one: 100일 뒤, 3주 전, 3월 1일, 3월 1일부터 오늘까지, 2027-03-01까지, 12월 25일 ~ 1월 3일. Worked out here, with nothing looked up.
 enum Dates {
     enum Unit { case day, week, month, year }
     enum Answer: Equatable {
@@ -11,6 +11,10 @@ enum Dates {
     }
     private static let units: [(String,Unit)] = [("주일",.week),("개월",.month),("일",.day),("주",.week),("달",.month),("년",.year)]
     private static let near: [String:Int] = ["그저께":-2,"그제":-2,"어제":-1,"오늘":0,"내일":1,"모레":2,"글피":3]
+    /// Which way a span goes from a day.
+    private static let ways = [("이후",1),("뒤",1),("후",1),("전",-1)]
+    private static let full = [#"^(\d{4})([-./])(\d{1,2})\2(\d{1,2})\.?$"#,#"^(\d{4})년(\d{1,2})월(\d{1,2})일$"#].map { try! NSRegularExpression(pattern:$0) }
+    private static let short = try! NSRegularExpression(pattern:#"^(\d{1,2})월(\d{1,2})일$"#)
     private static func calendar(_ zone: TimeZone) -> Calendar { var calendar = Calendar(identifier:.gregorian); calendar.timeZone = zone; return calendar }
 
     /// What the text asks for, or nil when it is something else. Spaces say nothing here.
@@ -25,22 +29,22 @@ enum Dates {
                 guard day.0 > 0, let made = moved(first.0,day.0,day.1,calendar) else { return nil }
                 return calendar.date(byAdding:.day,value:-1,to:made).map(Answer.date)
             }
+            // 3월 1일부터 100일 뒤.
+            if mark == "부터", let far = away(rest) { return moved(first.0,far.0,far.1,calendar).map(Answer.date) }
             if rest.hasSuffix("까지") { rest.removeLast(2) }
             guard let second = date(rest,today,calendar) else { return nil }
-            // A day without a year is the next one after the first.
-            let last = !second.1 && second.0 < first.0 ? calendar.date(byAdding:.year,value:1,to:second.0) ?? second.0 : second.0
-            return .between(first.0,last)
+            guard second.0 < first.0 else { return .between(first.0,second.0) }
+            // A day without a year is the next one after the first, and in 3월 1일부터 오늘까지 the last one before the second.
+            if !second.1 { return turn(second.0,1,first.0,calendar).map { .between(first.0,$0) } }
+            return first.1 ? .between(first.0,second.0) : turn(first.0,-1,second.0,calendar).map { .between($0,second.0) }
         }
         if text.hasSuffix("까지"), let last = date(String(text.dropLast(2)),today,calendar) { return .until(last.0) }
         if let one = date(text,today,calendar) { return .date(one.0) }
         // 100일 뒤 from today, or 3월 1일 100일 뒤.
-        for (word,way) in [("이후",1),("뒤",1),("후",1),("전",-1)] where text.hasSuffix(word) {
-            let rest = String(text.dropLast(word.count))
-            if let far = span(rest) { return moved(today,far.0*way,far.1,calendar).map(Answer.date) }
-            for cut in rest.indices.dropFirst() {
-                guard let first = date(String(rest[..<cut]),today,calendar), let far = span(String(rest[cut...])) else { continue }
-                return moved(first.0,far.0*way,far.1,calendar).map(Answer.date)
-            }
+        if let far = away(text) { return moved(today,far.0,far.1,calendar).map(Answer.date) }
+        for cut in text.indices.dropFirst() {
+            guard let far = away(String(text[cut...])), let first = date(String(text[..<cut]),today,calendar) else { continue }
+            return moved(first.0,far.0,far.1,calendar).map(Answer.date)
         }
         for (sign,way) in [("+",1),("-",-1)] {
             guard let cut = text.range(of:sign,options:.backwards), let first = date(String(text[..<cut.lowerBound]),today,calendar), let far = span(String(text[cut.upperBound...])) else { continue }
@@ -58,6 +62,11 @@ enum Dates {
         }
         return nil
     }
+    /// 100일 뒤 as 100 days, 3주 전 as three weeks back.
+    private static func away(_ text: String) -> (Int,Unit)? {
+        for (word,way) in ways where text.hasSuffix(word) { if let far = span(String(text.dropLast(word.count))) { return (far.0*way,far.1) } }
+        return nil
+    }
     private static func moved(_ date: Date, _ count: Int, _ unit: Unit, _ calendar: Calendar) -> Date? {
         let made: Date?
         switch unit {
@@ -68,26 +77,35 @@ enum Dates {
         }
         return made.flatMap { calendar.component(.era,from:$0) == 1 && calendar.component(.year,from:$0) <= 9999 ? $0 : nil }
     }
+    private static func made(_ year: Int, _ month: Int, _ day: Int, _ calendar: Calendar) -> Date? {
+        guard let date = calendar.date(from:DateComponents(year:year,month:month,day:day)) else { return nil }
+        // 2월 30일 would become a day in March.
+        let parts = calendar.dateComponents([.year,.month,.day],from:date)
+        return parts.year == year && parts.month == month && parts.day == day ? date : nil
+    }
+    /// The nearest day of a year on or after another, or on or before it. 29 February may be up to eight years away.
+    private static func turn(_ month: Int, _ day: Int, _ way: Int, _ from: Date, _ calendar: Calendar) -> Date? {
+        let year = calendar.component(.year,from:from)
+        return (0...8).lazy.compactMap { made(year+$0*way,month,day,calendar) }.first { way > 0 ? $0 >= from : $0 <= from }
+    }
+    /// The same day of the year as another date.
+    private static func turn(_ date: Date, _ way: Int, _ from: Date, _ calendar: Calendar) -> Date? {
+        turn(calendar.component(.month,from:date),calendar.component(.day,from:date),way,from,calendar)
+    }
     /// A date, and whether its year was given. One without a year is today or the next to come.
     private static func date(_ text: String, _ today: Date, _ calendar: Calendar) -> (Date,Bool)? {
         if let days = near[text] { return calendar.date(byAdding:.day,value:days,to:today).map { ($0,true) } }
-        func made(_ year: Int, _ month: Int, _ day: Int) -> Date? {
-            guard let date = calendar.date(from:DateComponents(year:year,month:month,day:day)) else { return nil }
-            // 2월 30일 would become a day in March.
-            let parts = calendar.dateComponents([.year,.month,.day],from:date)
-            return parts.year == year && parts.month == month && parts.day == day ? date : nil
-        }
-        func numbers(_ pattern: String) -> [Int]? {
-            guard let match = try? NSRegularExpression(pattern:pattern).firstMatch(in:text,range:NSRange(text.startIndex...,in:text)) else { return nil }
+        // Every form begins with a digit, and most of what is typed does not.
+        guard text.first?.isNumber == true else { return nil }
+        func numbers(_ form: NSRegularExpression) -> [Int]? {
+            guard let match = form.firstMatch(in:text,range:NSRange(text.startIndex...,in:text)) else { return nil }
             return (1..<match.numberOfRanges).compactMap { Range(match.range(at:$0),in:text).flatMap { Int(text[$0]) } }
         }
-        if let full = numbers(#"^(\d{4})([-./])(\d{1,2})\2(\d{1,2})\.?$"#) ?? numbers(#"^(\d{4})년(\d{1,2})월(\d{1,2})일$"#), full.count == 3 {
-            return full[0] > 0 ? made(full[0],full[1],full[2]).map { ($0,true) } : nil
+        if let full = full.lazy.compactMap(numbers).first, full.count == 3 {
+            return full[0] > 0 ? made(full[0],full[1],full[2],calendar).map { ($0,true) } : nil
         }
-        guard let short = numbers(#"^(\d{1,2})월(\d{1,2})일$"#) else { return nil }
-        let year = calendar.component(.year,from:today)
-        // 29 February may be up to eight years away.
-        return (year...year+8).lazy.compactMap { made($0,short[0],short[1]) }.first { $0 >= today }.map { ($0,false) }
+        guard let short = numbers(short) else { return nil }
+        return turn(short[0],short[1],1,today,calendar).map { ($0,false) }
     }
 
     /// 66일 남음, 3일 지남.

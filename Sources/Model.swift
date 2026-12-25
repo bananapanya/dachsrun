@@ -141,6 +141,8 @@ final class RunModel: ObservableObject {
         tabs = []
         windowsTurn += 1
         windows = []
+        // The rows of the last search name them too.
+        if shown.contains(where:{ [.tab,.window].contains($0.kind) }) { shown.removeAll { [.tab,.window].contains($0.kind) } }
     }
     private func bundle(_ entry: Entry) -> String? { entry.kind == .app ? String(entry.id.dropFirst("app:".count)) : nil }
     func isOpen(_ entry: Entry) -> Bool { bundle(entry).map { bundle in open.contains { $0.bundle == bundle } } ?? false }
@@ -201,9 +203,10 @@ final class RunModel: ObservableObject {
     /// A row that was chosen by hand stays chosen when the list is made again under it, and so do the acts on show.
     /// The first row was chosen by nobody, so whatever comes first takes its place.
     private func relist() {
-        let kept = selected > 0 || menu != nil ? chosen?.id : nil, acts = menu, act = picked
+        let kept = selected > 0 || menu != nil ? chosen : nil, acts = menu, act = picked
         refresh()
-        guard let kept, let place = shown.firstIndex(where:{ $0.id == kept }) else { return }
+        // A tab is numbered anew each time they are read, so it is known by what it opens.
+        guard let kept, let place = shown.firstIndex(where:{ kept.kind == .tab ? $0.action == kept.action : $0.id == kept.id }) else { return }
         selected = place
         if let acts { menu = acts; picked = act }
     }
