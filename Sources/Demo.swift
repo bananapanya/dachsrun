@@ -28,10 +28,10 @@ enum Demo {
     }
     static func store() -> UserDefaults { Memory(suiteName:"com.bananapanya.dachsrun.demo")! }
     /// Files as Spotlight would name them: every word somewhere in the name, as typed or with the other input source on.
-    static func find(_ text: String) -> [Entry] {
+    static func find(_ text: String, _ paths: [String]? = nil) -> [Entry] {
         let home = "/Users/dachs", words = text.lowercased().split(whereSeparator:\.isWhitespace).map(String.init)
-        return ["/Documents/기획/신제품 기획안.pages","/Documents/보고서/4분기 매출 보고.pdf","/Desktop/닥스훈트 산책 코스.png","/Downloads/DachsRun-0.1.0.dmg",
-                "/Library/Mobile Documents/com~apple~CloudDocs/여행/제주 일정.numbers"].filter { path in
+        return (paths ?? ["/Documents/기획/신제품 기획안.pages","/Documents/보고서/4분기 매출 보고.pdf","/Desktop/닥스훈트 산책 코스.png","/Downloads/DachsRun-0.1.0.dmg",
+                "/Library/Mobile Documents/com~apple~CloudDocs/여행/제주 일정.numbers"]).filter { path in
             let name = (path as NSString).lastPathComponent.lowercased()
             return !words.isEmpty && words.allSatisfy { word in name.contains(word) || (Hangul.fromKeys(word) ?? Hangul.toKeys(word)).map(name.contains) == true }
         }.map { Files.entry(home+$0,name:($0 as NSString).lastPathComponent,home:home) }
@@ -94,13 +94,13 @@ enum Demo {
         model.show()
         return model
     }
-    static func overview(_ size: CGSize, _ showing: Showing) -> OverviewModel {
+    static func overview(_ size: CGSize, _ showing: Showing, _ windows: [Win]? = nil) -> OverviewModel {
         let desks = [Desk(id:1,display:0,number:1,shown:true),Desk(id:5,display:0,number:2),Desk(id:7,display:1,number:1,shown:true)]
         func win(_ id: CGWindowID, _ app: String, _ title: String, _ path: String, _ desk: UInt64, _ width: CGFloat, _ height: CGFloat) -> Win {
             Win(id:id,pid:1,app:app,title:title,bounds:CGRect(x:100,y:80,width:width,height:height),desk:desk,path:path)
         }
         let model = OverviewModel()
-        model.show(desks,[win(1,"메모","신제품 기획안","/System/Applications/Notes.app",1,900,640),win(2,"Safari","닥스훈트 산책 코스","/Applications/Safari.app",1,1280,800),
+        model.show(desks,windows ?? [win(1,"메모","신제품 기획안","/System/Applications/Notes.app",1,900,640),win(2,"Safari","닥스훈트 산책 코스","/Applications/Safari.app",1,1280,800),
                           win(3,"캘린더","","/System/Applications/Calendar.app",1,1000,700),win(4,"미리보기","4분기 매출 보고.pdf","/System/Applications/Preview.app",5,700,900),
                           win(5,"터미널","zsh","/System/Applications/Utilities/Terminal.app",5,800,500),win(6,"음악","","/System/Applications/Music.app",7,1100,700)],in:size,showing)
         return model
@@ -118,8 +118,62 @@ enum Demo {
             return true
         }
     }
+    /// The pictures for the app's page on the website: what each language finds, with made-up files and windows in that language.
+    private static func site(_ folder: URL) {
+        let model = RunModel(store:store()), code = "/Applications/Visual Studio Code.app", notes = "/System/Applications/Notes.app", chrome = "/Applications/Google Chrome.app"
+        let names = ["com.apple.Notes":"Notes","com.apple.calculator":"Calculator","com.apple.iCal":"Calendar","com.apple.systempreferences":"System Settings","com.apple.Music":"Music","com.apple.Photos":"Photos"]
+        // macOS names its apps in its own language, so a picture in the other one needs them said.
+        let entries = catalog().map { entry -> Entry in
+            guard Tongue.english, case .app(let url) = entry.action, let bundle = Bundle(url:url)?.bundleIdentifier, let name = names[bundle] else { return entry }
+            return app(name,bundle,url.path,[entry.title])
+        }
+        let paths = Tongue.english ? ["/Documents/Launch/Launch plan.pages","/Documents/Reports/Q4 sales report.pdf","/Desktop/Travel plan.numbers"]
+                                   : ["/Documents/기획/신제품 기획안.pages","/Documents/보고서/4분기 매출 보고.pdf","/Desktop/여행 기획.numbers"]
+        func win(_ id: CGWindowID, _ app: String, _ bundle: String, _ title: String, _ path: String, _ desk: UInt64 = 1) -> Win {
+            Win(id:id,pid:pid_t(id/10),app:app,title:title,bounds:CGRect(x:100,y:80,width:900,height:640),desk:desk,path:path,bundle:bundle,away:desk == 1 ? "" : t("데스크탑 2","Desktop 2"))
+        }
+        let open = [win(11,t("메모","Notes"),"com.apple.Notes",t("신제품 기획안","Launch plan"),notes),win(21,"Visual Studio Code","com.microsoft.VSCode",t("기획서.md — dachsrun","plan.md — dachsrun"),code,5)]
+        model.scan = { entries }; model.outside = outside(); model.use(entries)
+        model.find = { $1(find($0,paths)) }
+        model.readWindows = { $0(open) }
+        model.readTabs = { $0([Tab(title:t("기획 회의록 - Google Docs","Planning notes - Google Docs"),browser:"Google Chrome",path:chrome,current:true)],true) }
+        model.readOpen = { ["com.apple.Notes","com.microsoft.VSCode","com.google.Chrome"].map { OpenApp(bundle:$0) } }
+        let panel = RunPanel(model,interactive:false), tall = CGFloat(690)
+        let settings = NSWindow(contentRect:CGRect(origin:.zero,size:CGSize(width:SettingsView.size.width,height:tall)),styleMask:[.borderless],backing:.buffered,defer:false)
+        settings.isReleasedWhenClosed = false
+        settings.contentView = NSHostingView(rootView:SettingsView(height:tall,model:model,updater:model.updater,clips:clips()))
+        let around = OverviewView.bar+OverviewView.foot+2
+        let list = overview(CGSize(width:OverviewView.list,height:900),.list,[win(1,t("메모","Notes"),"",t("신제품 기획안","Launch plan"),notes),win(2,"Safari","",t("닥스훈트 산책 코스","Dachshund walks"),"/Applications/Safari.app"),
+            win(3,t("캘린더","Calendar"),"","","/System/Applications/Calendar.app"),win(4,t("미리보기","Preview"),"",t("4분기 매출 보고.pdf","Q4 sales report.pdf"),"/System/Applications/Preview.app",5),
+            win(5,"Visual Studio Code","","Model.swift — dachsrun",code,5),win(6,t("음악","Music"),"","","/System/Applications/Music.app",7)])
+        let narrow = OverviewPanel(list,interactive:false)
+        narrow.setFrame(CGRect(x:-30000,y:-30000,width:OverviewView.list,height:list.spread.height+around),display:true)
+        for window in [panel,settings,narrow] { window.setFrameOrigin(CGPoint(x:-30000,y:-30000)); window.orderBack(nil) }
+        func save(_ name: String, _ window: NSWindow, on ground: NSColor? = nil) {
+            RunLoop.main.run(until:Date()+0.5)
+            guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { return }
+            view.cacheDisplay(in:view.bounds,to:rep)
+            // The view leaves the ground to its window, and the page behind the picture may be dark.
+            if let ground, let context = NSGraphicsContext(bitmapImageRep:rep) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                ground.setFill()
+                view.bounds.fill(using:.destinationOver)
+                context.flushGraphics()
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            try? rep.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("dachsrun-" + name + (Tongue.english ? ".en" : "") + ".png"))
+        }
+        model.show()
+        for (name,text) in [("search",t("기획","plan")),("typo",t("rPtksrl","chorme")),("sum",t("3만 5천 * 12","72 f in c")),("place",t("절반","half")),("emoji",t("이모지 하트","emoji heart"))] {
+            model.search(text); panel.fit(model.shown.count); save(name,panel)
+        }
+        save("windows",narrow)
+        model.pane = .look; save("themes",settings,on:.white)
+    }
     static func render(_ folder: URL) {
         try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        if CommandLine.arguments.contains("--site") { NSApp.appearance = NSAppearance(named:.aqua); site(folder); exit(0) }
         NSApp.appearance = NSAppearance(named:CommandLine.arguments.contains("--dark") ? .darkAqua : .aqua)
         let model = model()
         // The looks that can be chosen, for a picture of each.

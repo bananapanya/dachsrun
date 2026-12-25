@@ -306,7 +306,7 @@ build/DachsRun.app/Contents/MacOS/DachsRun --check look
 build/DachsRun.app/Contents/MacOS/DachsRun --check reach
 ```
 
-배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 업데이트는 `v0.2.0` 같은 태그의 릴리스에 `DachsRun-0.2.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
+배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.2.0` 같은 태그의 릴리스에 `DachsRun-0.2.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
 
 ```sh
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Tongue.swift Sources/Updater.swift Tests/UpdateTest.swift -o build/UpdateTest
