@@ -66,6 +66,7 @@ extension Entry {
         case .copy: return "결과 복사"
         case .power, .update, .leave: return "실행"
         case .ask: return "묻기"
+        case .skin, .look: return "바꾸기"
         default: return kind == .web ? "검색" : "열기"
         }
     }

@@ -79,20 +79,25 @@ struct LiveField: NSViewRepresentable {
         field.drawsBackground = false
         // The same look as a SwiftUI field with a rounded border.
         if bezel { field.isBezeled = true; field.bezelStyle = .roundedBezel }
-        field.font = .systemFont(ofSize:size)
-        field.textColor = .labelColor
+        dress(field)
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
         field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:NSFont.systemFont(ofSize:size),
-                                                                                         .foregroundColor:NSColor.placeholderTextColor])
         field.setAccessibilityLabel(label ?? prompt)
         field.delegate = context.coordinator
         field.isEditable = editable
         field.isSelectable = editable
         if focused && editable { DispatchQueue.main.async { field.window?.makeFirstResponder(field) } }
         return field
+    }
+    /// Letters, colours and the insertion point of the theme. A field with a border is a control of macOS and keeps its own.
+    private func dress(_ field: FindField) {
+        let font = bezel ? .systemFont(ofSize:size) : Theme.typeface(size), own = !bezel && !Theme.skin.system
+        field.font = font
+        field.textColor = own ? Theme.color(\.text) : .labelColor
+        field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:font,.foregroundColor:own ? Theme.color(\.muted).withAlphaComponent(0.8) : .placeholderTextColor])
+        if !bezel { field.editor.insertionPointColor = Theme.skin.system && Theme.tint == .system ? .controlAccentColor : Theme.color(\.accent) }
     }
     func updateNSView(_ field: FindField, context: Context) {
         context.coordinator.parent = self
@@ -101,10 +106,7 @@ struct LiveField: NSViewRepresentable {
         let back = !context.coordinator.enabled && context.environment.isEnabled && focused && editable
         context.coordinator.enabled = context.environment.isEnabled
         field.isEnabled = context.environment.isEnabled
-        if field.font?.pointSize != size {
-            field.font = .systemFont(ofSize:size)
-            field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:NSFont.systemFont(ofSize:size),.foregroundColor:NSColor.placeholderTextColor])
-        }
+        if field.font != (bezel ? .systemFont(ofSize:size) : Theme.typeface(size)) { dress(field) }
         if back { DispatchQueue.main.async { if field.currentEditor() == nil { field.window?.makeFirstResponder(field) } } }
         // Typing keeps both in step, so a difference means the text was cleared or shortened elsewhere.
         if field.stringValue != text {

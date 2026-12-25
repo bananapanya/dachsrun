@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("mac",mac),("look",look)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("mac",mac),("look",look)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look"]
     static func run(_ name: String?) {
@@ -150,8 +150,53 @@ enum Checks {
         Theme.use(saved)
         check(Theme.sized(640) == 736 && RootView.width == 736 && RootView.height(8,false) > before && Row.height == 51,"a larger window has larger rows")
         Theme.use(Preferences())
-        check(RootView.width == 640 && RootView.height(8,false) == before && Tint.allCases.filter { $0.color == nil } == [.system],"and the usual one is as it was")
+        check(RootView.width == 640 && RootView.height(8,false) == before && Tint.allCases.filter { $0.color(Preferences.ownColor) == nil } == [.system],"and the usual one is as it was")
         check(Pane.allCases.contains(.look) && Pane.allCases.contains(.web),"the settings have pages for both")
+    }
+    private static func themes() {
+        // Every theme can be read, by day and by night.
+        for skin in Skin.allCases where !skin.system {
+            for dark in [false,true] {
+                let own = skin.palette(dark), name = "\(skin.rawValue) \(dark ? "dark" : "light")"
+                check((own.paper.luminance < 0.2) == dark,"\(name) is \(dark ? "dark" : "light")")
+                for paper in [own.paper,own.far] {
+                    check(own.text.contrast(paper) >= 7,"\(name): text \(own.text.contrast(paper))")
+                    check(own.muted.contrast(paper) >= 4.5,"\(name): muted \(own.muted.contrast(paper))")
+                    check(own.accent.contrast(paper) >= 4.5,"\(name): accent \(own.accent.contrast(paper))")
+                }
+                for row in [own.chosen,own.beyond] { check(own.ink.contrast(row) >= 4.5,"\(name): chosen row \(own.ink.contrast(row))") }
+                check(own.badge.contrast(own.accent) >= 3,"\(name): badge \(own.badge.contrast(own.accent))")
+            }
+        }
+        // So can a colour of one's own, whichever it is.
+        for code in ["#FFFFFF","#000000","#FFFF00","#0000FF","#808080","#FF9500","#34C759","#BCBCBC"] {
+            for skin in Skin.allCases {
+                let made = Theme.palette(skin,false,.custom,code)
+                check(made.ink.contrast(made.chosen) >= 4.5 && made.mark.contrast(made.paper) >= 3 && made.badge.contrast(made.accent) >= 3,"\(code) on \(skin.rawValue)")
+            }
+        }
+        for tint in Tint.allCases where tint != .system { check(Theme.palette(.plain,true,tint,Preferences.ownColor).ink.contrast(Theme.palette(.plain,true,tint,Preferences.ownColor).chosen) >= 4.5,"\(tint.rawValue) row") }
+        check(NSColor(code:"#1a2B3c")?.code == "#1A2B3C" && NSColor(code:"red") == nil && NSColor(code:"#12345") == nil && NSColor(code:"#GGGGGG") == nil,"colours as text")
+        let odd = try! JSONDecoder().decode(Preferences.self,from:Data(##"{"skin":"neon","custom":"blue","haze":"fog","look":"dark","tint":"custom"}"##.utf8))
+        check(odd.skin == .plain && odd.custom == Preferences.ownColor && odd.haze == .usual && odd.look == .dark && odd.tint == .custom,"looks that are not known fall back one by one")
+        var kept = Preferences(); (kept.skin,kept.haze,kept.custom,kept.tint) = (.pixel,.thick,"#123456",.custom)
+        check(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(kept)) == kept,"and are kept")
+        check(Preferences().skin == .plain && Theme.palette(.plain,false,.system).chosen == Skin.plain.palette(false).chosen,"nothing changes until a theme is chosen")
+        // Corners stay inside the window, and the steps are cut out.
+        let box = CGRect(x:0,y:0,width:100,height:40), steps = Edge(radius:0,step:4).path(in:box)
+        check(steps.boundingRect == box && !steps.contains(CGPoint(x:2,y:2)) && !steps.contains(CGPoint(x:98,y:38)) && steps.contains(CGPoint(x:6,y:6)) && steps.contains(CGPoint(x:50,y:1)),"corners in steps")
+        for skin in Skin.allCases { check(Theme.typeface(20).pointSize == 20 && skin.edge(14).path(in:box).contains(CGPoint(x:50,y:20)),"\(skin.rawValue) has a window") }
+        // From the search.
+        let model = Demo.model()
+        var asked = [Entry.Action]()
+        model.act = { entry,_ in asked.append(entry.action) }
+        for (typed,wanted) in [("테마",Entry.Action.looks),("픽셀 테마",.skin(.pixel)),("ㅍㅅㅌㅁ",.skin(.pixel)),("vlrtpf xpak",.skin(.pixel)),("리퀴드",.skin(.liquid)),("liquid",.skin(.liquid)),("다크 테마",.look(.dark)),("라이트 테마",.look(.light)),("테마 노을",.skin(.sunset))] {
+            model.search(typed); model.run()
+            check(asked.last == wanted,"\(typed) finds \(wanted), not \(String(describing:asked.last))")
+        }
+        check(first("다크 모드",model) == "화면 모드","dark mode is still a setting of the Mac")
+        check(Set((Catalog.commands+Catalog.themes).map(\.id)).count == Catalog.commands.count+Skin.allCases.count+Look.allCases.count+1,"each theme once")
+        for theme in Catalog.themes { if case .symbol(let name) = theme.icon { check(NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil,"symbol \(name)") } }
     }
     private static func habits() {
         let now = Date(), day = 86400.0

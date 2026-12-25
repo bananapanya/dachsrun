@@ -226,28 +226,29 @@ struct OverviewView: View {
                 Image(systemName:"magnifyingglass").font(.system(size:15,weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
                 LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"열린 창 찾기",label:"열린 창 찾기",size:17,focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
+                ClearButton(shown:!model.text.isEmpty,size:13) { model.search("") }
                 HStack(spacing:2) { ForEach(Array(Showing.allCases.enumerated()),id:\.element) { index,one in choice(one,"⌘\(index+1)") } }
-                    .padding(2).background(RoundedRectangle(cornerRadius:8).fill(Color.primary.opacity(0.06)))
+                    .padding(2).background(Theme.skin.edge(8).fill(Color.text.opacity(0.06)))
             }.padding(.leading,18).padding(.trailing,12).frame(height:Self.bar)
-            Divider()
+            Rule()
             if listed { list } else { previews }
-            Divider()
+            Rule()
             HStack(spacing:14) {
                 if model.note.isEmpty { hint(listed ? "↑ ↓" : "← ↑ ↓ →","고르기"); hint("↩","이동"); if model.desks.filter({ !$0.full }).count > 1 { hint("⌘← ⌘→","다른 데스크탑으로 보내기") } }
-                else { Text(model.note).font(.system(size:12)).lineLimit(1).truncationMode(.middle) }
+                else { Text(model.note).font(Theme.font(12)).lineLimit(1).truncationMode(.middle) }
                 Spacer(minLength:0)
                 if !model.control { Button("창 옮기기 허용…") { model.close(); Reach.askControl() }.controlSize(.small).fixedSize() }
                 if !model.seeing { Button(listed ? "창 제목 허용…" : "창 미리보기 허용…") { model.close(); _ = CGRequestScreenCaptureAccess() }.controlSize(.small).fixedSize() }
             }.padding(.horizontal,18).frame(height:Self.foot)
         }
-        .background(Color.paper).clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(Color.line))
+        .sheet()
+        .id(Theme.stamp)
     }
     private func choice(_ one: Showing, _ key: String) -> some View {
         let on = model.showing == one
         return Button { model.turn(one) } label: {
-            Image(systemName:one.symbol).font(.system(size:12,weight:.medium)).foregroundStyle(on ? Color.primary : .muted).frame(width:30,height:22)
-                .background(RoundedRectangle(cornerRadius:6).fill(on ? Color(nsColor:.controlColor) : .clear).shadow(color:.black.opacity(on ? 0.15 : 0),radius:1,y:0.5))
+            Image(systemName:one.symbol).font(.system(size:12,weight:.medium)).foregroundStyle(on ? Color.text : .muted).frame(width:30,height:22)
+                .background(Theme.skin.edge(6).fill(on ? Color(nsColor:.controlColor) : .clear).shadow(color:.black.opacity(on ? 0.15 : 0),radius:1,y:0.5))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).focusable(false).help("\(one.name) \(key)").accessibilityLabel(one.name).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -265,14 +266,14 @@ struct OverviewView: View {
                             ForEach(own) { window in
                                 let lifted = model.dragged == window.id
                                 Line(window:window,model:model).frame(height:Spread.row)
-                                    .background(RoundedRectangle(cornerRadius:8).fill(Color.paper).shadow(color:.black.opacity(0.25),radius:8,y:3).opacity(lifted ? 1 : 0))
+                                    .background(Theme.skin.edge(8).fill(Color.paper).shadow(color:.black.opacity(0.25),radius:8,y:3).opacity(lifted ? 1 : 0))
                                     .offset(lifted ? model.offset : .zero).zIndex(lifted ? 1 : 0)
                                     .modifier(Drags(window:window,model:model)).id(window.id)
                             }
                             if own.isEmpty { nothing.padding(.horizontal,10).frame(maxWidth:.infinity,alignment:.leading).frame(height:Spread.row) }
                         }
-                        .background(RoundedRectangle(cornerRadius:9).fill(Color.accent.opacity(model.target == card.desk.id ? 0.14 : 0)))
-                        .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(Color.accent,lineWidth:model.target == card.desk.id ? 2 : 0))
+                        .background(Theme.skin.edge(9).fill(Color.accent.opacity(model.target == card.desk.id ? 0.14 : 0)))
+                        .overlay(Theme.skin.edge(9).strokeBorder(Color.accent,lineWidth:model.target == card.desk.id ? 2 : 0))
                         .zIndex(held ? 1 : 0)
                     }
                     if model.spread.cards.isEmpty { nothing.frame(maxWidth:.infinity).frame(height:Spread.row) }
@@ -294,8 +295,8 @@ struct OverviewView: View {
                     Spacer(minLength:0)
                 }
                 .frame(width:card.frame.width,height:card.frame.height)
-                .background(RoundedRectangle(cornerRadius:12).fill(over ? Color.accent.opacity(0.14) : Color.primary.opacity(card.desk.shown ? 0.06 : 0.03)))
-                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.accent,lineWidth:over ? 2 : 0))
+                .background(Theme.skin.edge(12).fill(over ? Color.accent.opacity(0.14) : Color.text.opacity(card.desk.shown ? 0.06 : 0.03)))
+                .overlay(Theme.skin.edge(12).strokeBorder(Color.accent,lineWidth:over ? 2 : 0))
                 .offset(x:card.frame.minX,y:card.frame.minY)
             }
             ForEach(model.windows) { window in
@@ -312,19 +313,14 @@ struct OverviewView: View {
 
     private func heading(_ desk: Desk, _ count: Int) -> some View {
         HStack(spacing:6) {
-            Text(desk.title(model.displays)).font(.system(size:12,weight:.semibold)).foregroundStyle(desk.shown ? Color.primary : .muted)
+            Text(desk.title(model.displays)).font(Theme.font(12,.semibold)).foregroundStyle(desk.shown ? Color.text : .muted)
             if desk.shown { Circle().fill(Color.accent).frame(width:6,height:6).help("지금 보이는 데스크탑").accessibilityLabel("지금 보이는 데스크탑") }
             Spacer(minLength:0)
-            if count > 0 { Text("\(count)").font(.system(size:11)).monospacedDigit().foregroundStyle(Color.muted).accessibilityLabel("창 \(count)개") }
+            if count > 0 { Text("\(count)").font(Theme.font(11)).monospacedDigit().foregroundStyle(Color.muted).accessibilityLabel("창 \(count)개") }
         }.lineLimit(1)
     }
-    private var nothing: some View { Text(model.text.isEmpty ? "열린 창이 없습니다" : "맞는 창이 없습니다").font(.system(size:12)).foregroundStyle(Color.muted) }
-    private func hint(_ key: String, _ text: String) -> some View {
-        HStack(spacing:5) {
-            Text(key).font(.system(size:11,weight:.medium)).foregroundStyle(Color.primary.opacity(0.75))
-            Text(text).font(.system(size:11)).foregroundStyle(Color.muted)
-        }.fixedSize().accessibilityElement(children:.combine)
-    }
+    private var nothing: some View { Text(model.text.isEmpty ? "열린 창이 없습니다" : "맞는 창이 없습니다").font(Theme.font(12)).foregroundStyle(Color.muted) }
+    private func hint(_ key: String, _ text: String) -> some View { Hint(key:key,text:text) }
 }
 
 /// A click goes to the window, a drag takes it to another desktop.
@@ -345,14 +341,13 @@ private struct Line: View {
     private var chosen: Bool { model.selected == window.id }
     var body: some View {
         HStack(spacing:10) {
-            Image(nsImage:Icons.file(window.path)).resizable().frame(width:22,height:22)
-            Marked(text:window.name,query:Query(model.text)).font(.system(size:13)).lineLimit(1).truncationMode(.middle)
+            Picture(path:window.path,size:22)
+            Marked(text:window.name,query:Query(model.text),chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength:8)
-            if !window.title.isEmpty { Text(window.app).font(.system(size:12)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
+            if !window.title.isEmpty { Text(window.app).font(Theme.font(12)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
         }
         .padding(.horizontal,10).frame(maxHeight:.infinity)
-        .foregroundStyle(chosen ? Color.white : .primary)
-        .background(RoundedRectangle(cornerRadius:8).fill(chosen ? Color.chosen : Color.primary.opacity(hovering ? 0.05 : 0)))
+        .ground(chosen,hovering)
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children:.ignore).accessibilityLabel("\(window.name), \(window.app)")
         .accessibilityAddTraits(chosen ? [.isButton,.isSelected] : .isButton).accessibilityAction { model.choose(window) }
@@ -365,29 +360,29 @@ private struct Tile: View {
     @LocalState private var hovering = false
     private var chosen: Bool { model.selected == window.id }
     var body: some View {
-        let picture = model.pictures[window.id], shape = RoundedRectangle(cornerRadius:7,style:.continuous)
+        let picture = model.pictures[window.id], shape = Theme.skin.edge(7)
         VStack(spacing:0) {
             Group {
                 if let picture { Image(nsImage:picture).resizable().interpolation(.high) }
                 else {
                     // The window's own shape, so that it is known by its size.
                     Color(nsColor:.controlBackgroundColor).overlay(Color.white.opacity(0.07))
-                        .overlay(alignment:.top) { Color.primary.opacity(0.05).frame(height:12) }
+                        .overlay(alignment:.top) { Color.text.opacity(0.05).frame(height:12) }
                         .overlay(Image(nsImage:Icons.file(window.path)).resizable().aspectRatio(contentMode:.fit).frame(maxWidth:44,maxHeight:44).padding(6))
                 }
             }
             .aspectRatio(window.bounds.width/max(1,window.bounds.height),contentMode:.fit)
-            .clipShape(shape).overlay(shape.strokeBorder(Color.primary.opacity(0.14),lineWidth:0.5))
+            .clipShape(shape).overlay(shape.strokeBorder(Color.text.opacity(0.14),lineWidth:0.5))
             .shadow(color:.black.opacity(0.18),radius:5,y:2)
-            .overlay(RoundedRectangle(cornerRadius:10,style:.continuous).strokeBorder(chosen ? Color.accent : Color.primary.opacity(hovering ? 0.25 : 0),lineWidth:3).padding(-4))
+            .overlay(Theme.skin.edge(10).strokeBorder(chosen ? Color.accent : Color.text.opacity(hovering ? 0.25 : 0),lineWidth:3).padding(-4))
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack(spacing:5) {
                 // Without a picture the icon is already there, only larger.
-                if picture != nil { Image(nsImage:Icons.file(window.path)).resizable().frame(width:14,height:14) }
-                Text(window.name).font(.system(size:11,weight:chosen ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
+                if picture != nil { Picture(path:window.path,size:14) }
+                Text(window.name).font(Theme.font(11,chosen ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
             }
-            .foregroundStyle(chosen ? Color.white : .primary)
-            .padding(.horizontal,7).frame(height:18).background(Capsule().fill(chosen ? Color.accent : .clear))
+            .foregroundStyle(chosen ? Color.badge : .text)
+            .padding(.horizontal,7).frame(height:18).background(Theme.skin.edge(9).fill(chosen ? Color.accent : .clear))
             .frame(height:Spread.label,alignment:.bottom)
         }
         .contentShape(Rectangle()).onHover { hovering = $0 }

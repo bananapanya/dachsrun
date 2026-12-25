@@ -7,7 +7,7 @@ enum Demo {
         .app(name,others + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:URL(fileURLWithPath:path))
     }
     static func catalog() -> [Entry] {
-        Catalog.commands + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
+        Catalog.commands + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
          app("계산기","com.apple.calculator","/System/Applications/Calculator.app",["Calculator"]),app("캘린더","com.apple.iCal","/System/Applications/Calendar.app",["Calendar"]),
          app("Google Chrome","com.google.Chrome","/Applications/Google Chrome.app",["Chrome"]),app("시스템 설정","com.apple.systempreferences","/System/Applications/System Settings.app",["System Settings"]),
          app("Visual Studio Code","com.microsoft.VSCode","/Applications/Visual Studio Code.app",["Code"]),app("DachsDeck","com.bananapanya.dachsdeck","/Applications/DachsDeck.app"),
@@ -109,15 +109,51 @@ enum Demo {
         let model = model()
         // The looks that can be chosen, for a picture of each.
         if CommandLine.arguments.contains("--large") { model.prefs.scale = .larger; model.prefs.tint = .green; model.prefs.browser = "com.google.Chrome"; model.prefs.assistant = .claude }
+        func argument(_ name: String) -> String? { let all = CommandLine.arguments; return all.firstIndex(of:name).flatMap { $0+1 < all.count ? all[$0+1] : nil } }
+        if let skin = argument("--skin").flatMap(Skin.init) { model.prefs.skin = skin }
+        if let color = argument("--color"), NSColor(code:color) != nil { model.prefs.custom = color; model.prefs.tint = .custom }
         Theme.use(model.prefs)
         let panel = RunPanel(model,interactive:false)
         let settings = NSWindow(contentRect:CGRect(origin:.zero,size:SettingsView.size),styleMask:[.borderless],backing:.buffered,defer:false)
         settings.isReleasedWhenClosed = false
+        // Glass is made by the window server, so it is only seen on the screen. This covers a part of it with colours for a moment and takes a picture of that part.
+        if CommandLine.arguments.contains("--glass"), let area = NSScreen.main?.visibleFrame {
+            let frame = CGRect(x:area.midX-380,y:area.midY-260,width:760,height:520)
+            let back = NSPanel(contentRect:frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            back.contentView = NSHostingView(rootView:LinearGradient(colors:[.cyan,.purple,.orange],startPoint:.topLeading,endPoint:.bottomTrailing)
+                .overlay { VStack(spacing:14) { ForEach(0..<14,id:\.self) { Text(String(repeating:"뒤에 있는 글 \($0) ",count:9)).font(.system(size:18)).lineLimit(1).foregroundStyle($0%2 == 0 ? .black : .white) } } })
+            back.level = .popUpMenu; back.orderFrontRegardless()
+            for haze in Haze.allCases {
+                (model.prefs.skin,model.prefs.haze) = (.liquid,haze); Theme.use(model.prefs)
+                model.search("ㅅㅈ"); panel.fit(model.shown.count)
+                panel.setFrameOrigin(CGPoint(x:frame.midX-panel.frame.width/2,y:frame.midY-panel.frame.height/2)); panel.orderFrontRegardless()
+                RunLoop.main.run(until:Date()+0.8)
+                let shot = Process(); shot.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+                shot.arguments = ["-x","-R\(Int(frame.minX)),\(Int(NSScreen.screens[0].frame.maxY-frame.maxY)),760,520",folder.appendingPathComponent("glass-\(haze.rawValue).png").path]
+                try? shot.run(); shot.waitUntilExit()
+            }
+            exit(0)
+        }
+        // The search alone, once in every theme.
+        if CommandLine.arguments.contains("--skins") {
+            panel.setFrameOrigin(CGPoint(x:-30000,y:-30000)); panel.orderBack(nil)
+            for skin in Skin.allCases {
+                model.prefs.skin = skin; Theme.use(model.prefs)
+                model.search("ㅅㅈ"); panel.fit(model.shown.count)
+                RunLoop.main.run(until:Date()+0.3)
+                guard let view = panel.contentView, let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { continue }
+                view.cacheDisplay(in:view.bounds,to:rep)
+                try? rep.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent(skin.rawValue + ".png"))
+            }
+            exit(0)
+        }
         let clips = clips(), board = ClipPanel(clips,interactive:false)
         clips.access = true
         settings.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips))
         for window in [panel,settings,board] { window.setFrameOrigin(CGPoint(x:-30000,y:-30000)); window.orderBack(nil) }
+        let only = argument("--only")?.split(separator:",").map(String.init)
         func save(_ name: String, _ window: NSWindow) {
+            guard only?.contains(name) != false else { return }
             RunLoop.main.run(until:Date()+0.5)
             guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { return }
             view.cacheDisplay(in:view.bounds,to:rep)

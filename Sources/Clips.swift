@@ -249,19 +249,18 @@ struct ClipRow: View {
     var body: some View {
         HStack(spacing:10) {
             Group {
-                if clip.kind == .file, let path = clip.files.first { Image(nsImage:Icons.file(path)).resizable().frame(width:22,height:22) }
+                if clip.kind == .file, let path = clip.files.first { Picture(path:path,size:22) }
                 else { Symbol(name:clip.kind.symbol,chosen:chosen) }
             }.frame(width:26,height:26)
-            Marked(text:clip.brief,query:model.query).font(.system(size:13)).lineLimit(1).truncationMode(.tail)
+            Marked(text:clip.brief,query:model.query,chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength:4)
-            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).accessibilityLabel("고정") }
+            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityLabel("고정") }
             if index < 9 {
-                Text("⌘\(index+1)").font(.system(size:11)).monospacedDigit().foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).accessibilityHidden(true)
+                Text("⌘\(index+1)").font(Theme.font(11)).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityHidden(true)
             }
         }
         .padding(.horizontal,8).frame(height:Self.height)
-        .foregroundStyle(chosen ? Color.white : .primary)
-        .background(RoundedRectangle(cornerRadius:8).fill(chosen ? Color.chosen : Color.primary.opacity(hovering ? 0.05 : 0)))
+        .ground(chosen,hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count:2) { model.selected = clip.id; model.paste() }
@@ -286,24 +285,25 @@ struct ClipView: View {
                 Image(systemName:"doc.on.clipboard").font(.system(size:18,weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
                 LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"복사한 것 찾기",label:"클립보드 기록 검색",size:21,focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
+                ClearButton(shown:!model.text.isEmpty) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
-            Divider()
+            Rule()
             Group {
                 if !model.on { off }
                 else if let clip = model.chosen {
                     HStack(spacing:0) {
                         rows.frame(width:Self.list)
-                        Divider()
+                        Rule(upright:true)
                         preview(clip).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
                 } else {
                     words(model.count == 0 ? "아직 복사한 것이 없습니다" : "찾은 것이 없습니다",model.count == 0 ? "지금부터 복사하는 글, 링크, 이미지, 파일이 여기에 모입니다." : "초성으로도, 한/영을 잘못 두고 쳐도 찾습니다.")
                 }
             }.frame(height:Self.body)
-            Divider()
+            Rule()
             HStack(spacing:14) {
                 if !model.on { hint("↩","기록 켜기") }
-                else if let warning = model.warning { Text(warning).font(.system(size:11)).foregroundStyle(Color.orange).lineLimit(1) }
+                else if let warning = model.warning { Text(warning).font(Theme.font(11)).foregroundStyle(Color.orange).lineLimit(1) }
                 else if model.chosen != nil {
                     hint("↩",model.access ? "붙여넣기" : "복사")
                     if model.access { hint("⇧↩","서식 없이") }
@@ -312,14 +312,13 @@ struct ClipView: View {
                     hint("⌘⌫","지우기")
                 }
                 Spacer()
-                if model.on, model.count > 0 { Text("\(model.count.formatted())개").font(.system(size:11)).foregroundStyle(Color.muted) }
+                if model.on, model.count > 0 { Text("\(model.count.formatted())개").font(Theme.font(11)).foregroundStyle(Color.muted) }
                 Button { model.close(); model.openSettings() } label: { hint("⌘,","설정") }.buttonStyle(.plain)
             }.padding(.horizontal,18).frame(height:Self.foot)
         }
         .frame(width:Self.size.width,height:Self.size.height)
-        .background(Color.paper)
-        .clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(Color.line))
+        .sheet()
+        .id(Theme.stamp)
     }
     private var rows: some View {
         ScrollViewReader { proxy in
@@ -337,7 +336,7 @@ struct ClipView: View {
                 switch clip.kind {
                 case .text, .link:
                     // The start of a long text is enough to know it by.
-                    ScrollView { Text(String(clip.text.prefix(4000))).font(.system(size:12.5)).frame(maxWidth:.infinity,alignment:.leading).padding(14) }
+                    ScrollView { Text(String(clip.text.prefix(4000))).font(Theme.font(12.5)).frame(maxWidth:.infinity,alignment:.leading).padding(14) }
                 case .image:
                     if let picture = model.picture, picture.id == clip.id { Image(nsImage:picture.image).resizable().scaledToFit().padding(14) }
                     else { Color.clear }
@@ -346,18 +345,18 @@ struct ClipView: View {
                         VStack(alignment:.leading,spacing:8) {
                             ForEach(clip.files.prefix(30),id:\.self) { path in
                                 HStack(spacing:8) {
-                                    Image(nsImage:Icons.file(path)).resizable().frame(width:20,height:20)
-                                    Text((path as NSString).lastPathComponent).font(.system(size:12.5)).lineLimit(1).truncationMode(.middle)
+                                    Picture(path:path,size:20)
+                                    Text((path as NSString).lastPathComponent).font(Theme.font(12.5)).lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength:6)
-                                    Text(Files.place(path,home:NSHomeDirectory())).font(.system(size:11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
+                                    Text(Files.place(path,home:NSHomeDirectory())).font(Theme.font(11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
                                 }
                             }
                         }.padding(14)
                     }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            Divider()
-            Text(Self.about(clip)).font(.system(size:11)).foregroundStyle(Color.muted).lineLimit(1).padding(.horizontal,14).frame(height:28)
+            Rule()
+            Text(Self.about(clip)).font(Theme.font(11)).foregroundStyle(Color.muted).lineLimit(1).padding(.horizontal,14).frame(height:28)
         }
     }
     /// Where it came from, when, and how much it is.
@@ -372,22 +371,17 @@ struct ClipView: View {
     private var off: some View {
         VStack(spacing:10) {
             Image(systemName:"doc.on.clipboard").font(.system(size:30)).foregroundStyle(Color.muted).accessibilityHidden(true)
-            Text("클립보드 기록이 꺼져 있습니다").font(.system(size:15,weight:.semibold))
+            Text("클립보드 기록이 꺼져 있습니다").font(Theme.font(15,.semibold))
             Text("켜면 복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다.\n암호 앱에서 복사한 것은 남기지 않고, 아무것도 밖으로 보내지 않습니다.")
-                .font(.system(size:12)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                .font(Theme.font(12)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
             Button("기록 켜기") { model.enable() }.padding(.top,4)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     private func words(_ title: String, _ more: String) -> some View {
         VStack(spacing:8) {
-            Text(title).font(.system(size:15,weight:.semibold))
-            Text(more).font(.system(size:12)).foregroundStyle(Color.muted)
+            Text(title).font(Theme.font(15,.semibold))
+            Text(more).font(Theme.font(12)).foregroundStyle(Color.muted)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
-    private func hint(_ key: String, _ text: String) -> some View {
-        HStack(spacing:5) {
-            Text(key).font(.system(size:11,weight:.medium)).foregroundStyle(Color.primary.opacity(0.75))
-            Text(text).font(.system(size:11)).foregroundStyle(Color.muted)
-        }.accessibilityElement(children:.combine)
-    }
+    private func hint(_ key: String, _ text: String) -> some View { Hint(key:key,text:text) }
 }

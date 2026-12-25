@@ -26,7 +26,7 @@ struct Field {
 struct Entry: Identifiable {
     enum Kind { case app, pane, sum, link, web, ask, command, file }
     enum Icon { case file(String), symbol(String) }
-    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave }
+    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look) }
     let id: String
     let kind: Kind
     let title: String
@@ -44,7 +44,7 @@ struct Entry: Identifiable {
 
 /// Installed apps and System Settings, read from the usual folders. Nothing is written to disk.
 enum Catalog {
-    static func scan() -> [Entry] { commands + apps() + panes(installed()) }
+    static func scan() -> [Entry] { commands + themes + apps() + panes(installed()) }
     static let windows = Entry(id:"command:windows",kind:.command,title:"열린 창 보기",detail:"DachsRun",icon:.symbol("rectangle.3.group"),action:.windows,
                                fields:["열린 창 보기","창 펼쳐 보기","데스크탑별 창","windows"].map(Field.init))
     /// What DachsRun and the Mac do themselves. 설정 alone is left to System Settings.
@@ -58,6 +58,14 @@ enum Catalog {
         Entry(id:"command:leave",kind:.command,title:"DachsRun 종료",detail:"DachsRun",icon:.symbol("xmark.circle"),action:.leave,
               fields:["DachsRun 종료","닥스런 종료","Quit DachsRun"].map(Field.init)),
     ]
+
+    /// Changes the look without the settings. The first one opens them.
+    static let themes: [Entry] = [Entry(id:"command:looks",kind:.command,title:"테마 고르기",detail:"DachsRun",icon:.symbol("paintpalette"),action:.looks,
+                                        fields:["테마 고르기","테마","색 바꾸기","Themes"].map(Field.init))]
+        + Skin.allCases.map { Entry(id:"theme:"+$0.rawValue,kind:.command,title:$0.name + " 테마",detail:"DachsRun 테마",icon:.symbol($0.symbol),action:.skin($0),
+                                    fields:[$0.name + " 테마","테마 " + $0.name,$0.rawValue + " theme"].map(Field.init)) }
+        + Look.allCases.map { Entry(id:"look:"+$0.rawValue,kind:.command,title:$0 == .system ? "자동 밝기" : $0.name + " 테마",detail:"DachsRun 테마",icon:.symbol($0.symbol),action:.look($0),
+                                    fields:[$0.name + " 테마",$0.name + " 밝기","테마 " + $0.name,$0.rawValue + " theme"].map(Field.init)) }
 
     static func apps() -> [Entry] {
         let files = FileManager.default

@@ -264,11 +264,14 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if now.clips != old.clips { if now.clips { startClips() } else { stopClips() } }
         if now.clipDays != old.clipDays { clips.days = now.clipDays }
         if model.prefs.look != old.look { NSApp.appearance = model.prefs.look.appearance }
-        if now.tint != old.tint || now.scale != old.scale {
-            Theme.use(now)
+        let stamp = Theme.stamp
+        Theme.use(now)
+        if Theme.stamp != stamp {
             // The other windows read the looks when they are drawn, so they are drawn again.
             overview.objectWillChange.send(); clips.objectWillChange.send()
             updateDot?.needsDisplay = true
+            // The shadow follows the corners, which are drawn a moment later.
+            DispatchQueue.main.async { [weak self] in for window in [self?.panel,self?.spread,self?.clipPanel] { window?.invalidateShadow() } }
         }
         if now.scale != old.scale || now.rows != old.rows || now.place != old.place {
             panel.fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil)
@@ -339,6 +342,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .settings: showSettings()
         case .update: checkUpdates()
         case .leave: NSApp.terminate(nil)
+        case .looks: model.pane = .look; showSettings()
+        case .skin(let skin): model.prefs.skin = skin; toast("‘\(skin.name)’ 테마로 바꿨습니다")
+        case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(look == .dark ? "로" : "으로") 바꿨습니다")
         }
     }
     private func copy(_ text: String, _ done: String) {
@@ -518,8 +524,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func toast(_ text: String) {
         toastPanel?.orderOut(nil)
-        let label = Text(text).font(.system(size:13)).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal,16).padding(.vertical,10)
-            .background(Color.paper,in:RoundedRectangle(cornerRadius:10)).overlay(RoundedRectangle(cornerRadius:10).strokeBorder(Color.line))
+        let label = Text(text).font(Theme.font(13)).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal,16).padding(.vertical,10)
+            .sheet(10)
         let size = NSHostingController(rootView:label).sizeThatFits(in:CGSize(width:492,height:200))
         let hud = NSPanel(contentRect:CGRect(x:0,y:0,width:size.width.rounded(.up),height:size.height.rounded(.up)),
                           styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -654,6 +660,6 @@ private final class UpdateDot: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func updateLayer() {
         layer?.cornerRadius = 3
-        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = (Theme.tint.color ?? .controlAccentColor).cgColor }
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = (Theme.skin.system && Theme.tint == .system ? .controlAccentColor : Theme.color(\.accent)).cgColor }
     }
 }

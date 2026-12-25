@@ -6,20 +6,31 @@ enum Look: String, Codable, CaseIterable {
     case system, light, dark
     var name: String {
         switch self {
-        case .system: return "시스템 설정대로"
-        case .light: return "밝게"
-        case .dark: return "어둡게"
+        case .system: return "자동"
+        case .light: return "라이트"
+        case .dark: return "다크"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
         }
     }
     var appearance: NSAppearance? { self == .system ? nil : NSAppearance(named:self == .dark ? .darkAqua : .aqua) }
 }
 
-/// The colour of the chosen row and of what is marked.
+/// The colour of the chosen row and of what is marked: the theme's own, one of these, or any other.
 enum Tint: String, Codable, CaseIterable {
-    case system, blue, purple, pink, red, orange, green, graphite
+    case system, red, orange, yellow, green, teal, blue, indigo, purple, pink, graphite, custom
     var name: String {
         switch self {
-        case .system: return "시스템 설정대로"
+        case .system: return "테마 색"
+        case .yellow: return "노랑"
+        case .teal: return "청록"
+        case .indigo: return "남색"
+        case .custom: return "직접 고르기"
         case .blue: return "파랑"
         case .purple: return "보라"
         case .pink: return "분홍"
@@ -29,9 +40,14 @@ enum Tint: String, Codable, CaseIterable {
         case .graphite: return "회색"
         }
     }
-    var color: NSColor? {
+    /// Nil leaves it to the theme. Custom is the colour of one's own, as #RRGGBB.
+    func color(_ custom: String) -> NSColor? {
         switch self {
         case .system: return nil
+        case .custom: return NSColor(code:custom)
+        case .yellow: return .systemYellow
+        case .teal: return .systemTeal
+        case .indigo: return .systemIndigo
         case .blue: return .systemBlue
         case .purple: return .systemPurple
         case .pink: return .systemPink
@@ -70,24 +86,21 @@ enum Place: String, Codable, CaseIterable {
     var name: String { self == .top ? "위쪽" : "가운데" }
 }
 
-/// The looks that every window reads. Set from the settings when they change.
-enum Theme {
-    static var tint = Tint.system
-    static var scale = Scale.usual
-    static func use(_ prefs: Preferences) { (tint,scale) = (prefs.tint,prefs.scale) }
-    /// A measure of the search window, in whole points.
-    static func sized(_ value: CGFloat) -> CGFloat { (value*scale.factor).rounded() }
-}
-
 struct Preferences: Codable, Equatable {
     /// How many rows the search shows at most. Each has a number from ⌘1 to ⌘9.
     static let rows = 6...9
+    static let ownColor = "#E8590C"
     var key = Shortcut.standard
     /// Opens the spread of windows.
     var windows = Shortcut.windows
     /// How that shows them.
     var showing = Showing.list
     var look = Look.system
+    var skin = Skin.plain
+    /// How clear the glass of the liquid theme is.
+    var haze = Haze.usual
+    /// The colour behind Tint.custom, as #RRGGBB.
+    var custom = Preferences.ownColor
     var tint = Tint.system
     var scale = Scale.usual
     var place = Place.top
@@ -123,6 +136,10 @@ struct Preferences: Codable, Equatable {
         windows = value(.windows,windows)
         showing = value(.showing,showing)
         look = value(.look,look)
+        skin = value(.skin,skin)
+        haze = value(.haze,haze)
+        custom = value(.custom,custom)
+        if NSColor(code:custom) == nil { custom = Self.ownColor }
         tint = value(.tint,tint)
         scale = value(.scale,scale)
         place = value(.place,place)

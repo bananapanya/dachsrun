@@ -1,16 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension Color {
-    static let paper = Color(nsColor:.windowBackgroundColor)
-    static let muted = Color(nsColor:.secondaryLabelColor)
-    static let line = Color(nsColor:.separatorColor)
-    /// The chosen row. A colour picked in the settings is darkened a little, as white letters stand on it.
-    static var chosen: Color { Color(nsColor:Theme.tint.color?.blended(withFraction:0.25,of:.black) ?? .selectedContentBackgroundColor) }
-    /// What is marked: a border, a dot, a badge.
-    static var accent: Color { Color(nsColor:Theme.tint.color ?? .controlAccentColor) }
-}
-
 enum Icons {
     private static let kept: NSCache<NSString,NSImage> = { let cache = NSCache<NSString,NSImage>(); cache.countLimit = 200; return cache }()
     static func file(_ path: String) -> NSImage {
@@ -19,6 +9,26 @@ enum Icons {
         kept.setObject(icon,forKey:path as NSString)
         return icon
     }
+    /// The icon in so many dots each way, to be drawn large without smoothing.
+    static func dots(_ path: String, _ side: Int) -> NSImage {
+        let key = "\(side) \(path)" as NSString
+        if let known = kept.object(forKey:key) { return known }
+        let made = coarse(file(path),side)
+        kept.setObject(made,forKey:key)
+        return made
+    }
+    private static func coarse(_ image: NSImage, _ side: Int) -> NSImage {
+        guard side > 0, let rep = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:side,pixelsHigh:side,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,
+                                                  colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0), let context = NSGraphicsContext(bitmapImageRep:rep) else { return image }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        image.draw(in:CGRect(x:0,y:0,width:side,height:side),from:.zero,operation:.copy,fraction:1)
+        NSGraphicsContext.restoreGraphicsState()
+        let made = NSImage(size:CGSize(width:side,height:side))
+        made.addRepresentation(rep)
+        return made
+    }
     /// An app may have a new icon by the next time.
     static func forget() { kept.removeAllObjects() }
 }
@@ -26,13 +36,16 @@ enum Icons {
 struct Marked: View {
     let text: String
     let query: Query
-    var body: some View { Text(Self.styled(text,query)) }
-    static func styled(_ text: String, _ query: Query) -> AttributedString {
+    /// On the chosen row the letters keep one colour.
+    var chosen = false
+    var body: some View { Text(Self.styled(text,query,chosen ? nil : .mark)) }
+    static func styled(_ text: String, _ query: Query, _ color: Color? = nil) -> AttributedString {
         var styled = AttributedString(text)
         for range in Search.marks(query,in:text) {
             let from = styled.index(styled.startIndex,offsetByCharacters:range.lowerBound)
             let to = styled.index(styled.startIndex,offsetByCharacters:range.upperBound)
             styled[from..<to].inlinePresentationIntent = .stronglyEmphasized
+            if let color { styled[from..<to].foregroundColor = color }
         }
         return styled
     }
@@ -50,17 +63,16 @@ struct Row: View {
         HStack(spacing:12) {
             EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
             Group {
-                if local { Marked(text:entry.title,query:model.query) } else { Text(entry.title) }
-            }.font(.system(size:Theme.sized(entry.kind == .sum ? 18 : 14),weight:entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                if local { Marked(text:entry.title,query:model.query,chosen:chosen) } else { Text(entry.title) }
+            }.font(Theme.font(Theme.sized(entry.kind == .sum ? 18 : 14),entry.kind == .sum ? .semibold : .regular)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
-            Text(entry.detail).font(.system(size:Theme.sized(12))).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
-            Text("⌘\(index+1)").font(.system(size:Theme.sized(11))).monospacedDigit().foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
+            Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).truncationMode(.head)
+            Text("⌘\(index+1)").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
         }
         .padding(.horizontal,10).frame(height:Self.height)
-        .foregroundStyle(chosen ? Color.white : .primary)
-        .background(RoundedRectangle(cornerRadius:8).fill(chosen ? Color.chosen : Color.primary.opacity(hovering ? 0.05 : 0)))
+        .ground(chosen,hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.run(index) }
@@ -76,7 +88,7 @@ struct EntryIcon: View {
     var factor: CGFloat = 1
     var body: some View {
         switch entry.icon {
-        case .file(let path): Image(nsImage:Icons.file(path)).resizable()
+        case .file(let path): GeometryReader { Picture(path:path,size:min($0.size.width,$0.size.height)) }
         case .symbol(let name): Symbol(name:name,chosen:chosen,factor:factor)
         }
     }
@@ -87,9 +99,9 @@ struct Symbol: View {
     /// Larger or smaller in the search window. The other windows keep their size.
     var factor: CGFloat = 1
     var body: some View {
-        Image(systemName:name).font(.system(size:(13*factor).rounded(),weight:.medium)).foregroundStyle(chosen ? Color.white : .muted)
+        Image(systemName:name).font(.system(size:(13*factor).rounded(),weight:.medium)).foregroundStyle(chosen ? Color.ink : .muted)
             .frame(width:(26*factor).rounded(),height:(26*factor).rounded())
-            .background(RoundedRectangle(cornerRadius:6).fill(chosen ? Color.white.opacity(0.2) : Color.primary.opacity(0.07)))
+            .background(Theme.skin.edge(6).fill(chosen ? Color.ink.opacity(0.18) : Color.text.opacity(0.07)))
     }
 }
 
@@ -106,13 +118,12 @@ struct ActRow: View {
     var body: some View {
         HStack(spacing:12) {
             Symbol(name:act.symbol,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
-            Text(model.name(act,entry)).font(.system(size:Theme.sized(14))).lineLimit(1)
+            Text(model.name(act,entry)).font(Theme.font(Theme.sized(14))).lineLimit(1)
             Spacer(minLength:8)
-            Text(key).font(.system(size:Theme.sized(12),weight:.medium)).foregroundStyle(chosen ? Color.white.opacity(0.85) : .muted)
+            Text(key).font(Theme.font(Theme.sized(12),.medium)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted)
         }
         .padding(.horizontal,10).frame(height:Self.height)
-        .foregroundStyle(chosen ? Color.white : .primary)
-        .background(RoundedRectangle(cornerRadius:8).fill(chosen ? Color.chosen : Color.primary.opacity(hovering ? 0.05 : 0)))
+        .ground(chosen,hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.run(as:act) }
@@ -129,8 +140,8 @@ struct UpdateBadge: View {
     var body: some View {
         if let text = updater.badge, let version = updater.pendingVersion {
             Button(action:action) {
-                Label(text,systemImage:"arrow.down.circle").font(.system(size:11.5,weight:.semibold)).foregroundStyle(Color.white)
-                    .padding(.horizontal,9).frame(height:22).background(Color.accent,in:Capsule())
+                Label(text,systemImage:"arrow.down.circle").font(Theme.font(11.5,.semibold)).foregroundStyle(Color.badge)
+                    .padding(.horizontal,9).frame(height:22).background(Color.accent,in:Theme.skin.edge(11))
             }
             .buttonStyle(.plain).focusable(false)
             .help("DachsRun \(version) · 눌러서 업데이트 화면 열기").accessibilityLabel(text)
@@ -157,25 +168,26 @@ struct RootView: View {
                 Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
                 LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
+                ClearButton(shown:!model.text.isEmpty,size:Theme.sized(15)) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
             if let menu = model.menu, let entry = model.chosen {
-                Divider()
+                Rule()
                 VStack(spacing:0) {
                     HStack(spacing:8) {
                         EntryIcon(entry:entry,factor:Theme.scale.factor).frame(width:Theme.sized(18),height:Theme.sized(18))
-                        Text(entry.title).font(.system(size:Theme.sized(12),weight:.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(entry.title).font(Theme.font(Theme.sized(12),.medium)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength:8)
-                        Text(entry.detail).font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
+                        Text(entry.detail).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.head)
                     }.padding(.horizontal,10).frame(height:Self.head).accessibilityElement(children:.combine)
                     ForEach(Array(menu.enumerated()),id:\.element) { index,act in ActRow(act:act,entry:entry,index:index,model:model) }
                 }.padding(.horizontal,8).padding(.vertical,Self.gap)
             } else if !model.shown.isEmpty {
-                Divider()
+                Rule()
                 VStack(spacing:0) {
                     ForEach(Array(model.shown.enumerated()),id:\.element.id) { index,entry in Row(entry:entry,index:index,model:model) }
                 }.padding(.horizontal,8).padding(.vertical,Self.gap)
             }
-            Divider()
+            Rule()
             HStack(spacing:14) {
                 if model.menu != nil {
                     hint("↩","실행")
@@ -185,7 +197,7 @@ struct RootView: View {
                     if entry.file != nil { hint(.reveal) }
                     if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,"동작") }.buttonStyle(.plain) }
                 } else {
-                    Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted)
+                    Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
@@ -194,20 +206,14 @@ struct RootView: View {
         }
         .frame(width:Self.width)
         .frame(maxHeight:.infinity,alignment:.top)
-        .background(Color.paper)
-        .clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).strokeBorder(Color.line))
+        .sheet()
+        .id(Theme.stamp)
     }
     /// With the key as it is set now. Without a key the name stands alone.
     private func hint(_ act: Act, _ name: String? = nil) -> some View {
         hint(model.prefs.key(act).isOff ? "" : model.prefs.key(act).label,name ?? act.name)
     }
-    private func hint(_ key: String, _ text: String) -> some View {
-        HStack(spacing:5) {
-            if !key.isEmpty { Text(key).font(.system(size:Theme.sized(11),weight:.medium)).foregroundStyle(Color.primary.opacity(0.75)) }
-            Text(text).font(.system(size:Theme.sized(11))).foregroundStyle(Color.muted)
-        }.accessibilityElement(children:.combine)
-    }
+    private func hint(_ key: String, _ text: String) -> some View { Hint(key:key,text:text,size:Theme.sized(11)) }
 }
 
 struct SettingsView: View {
@@ -240,7 +246,7 @@ struct SettingsView: View {
             }.formStyle(.grouped)
         }
         .frame(width:Self.size.width,height:Self.size.height)
-        .tint(Theme.tint == .system ? nil : Color.accent)
+        .tint(Theme.skin.system && Theme.tint == .system ? nil : Color.accent)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login = LoginItem.on; loginNote = LoginItem.note; clips.access = Reach.control }
     }
 
@@ -262,10 +268,17 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var looks: some View {
-        Section("색") {
-            Picker("모양",selection:$model.prefs.look) { ForEach(Look.allCases,id:\.self) { Text($0.name).tag($0) } }
-            Picker("강조 색",selection:$model.prefs.tint) { ForEach(Tint.allCases,id:\.self) { Text($0.name).tag($0) } }
-            note("고른 줄, 테두리, 새 버전 표시의 색입니다. 검색, 열린 창 보기, 클립보드 기록에 모두 씁니다.")
+        Section("밝기") { LookPicker(prefs:$model.prefs) }
+        Section("테마") {
+            SkinPicker(prefs:$model.prefs)
+            note(model.prefs.skin.note + " 검색에서 ‘\(model.prefs.skin.name) 테마’처럼 입력해도 바뀝니다.")
+            if model.prefs.skin == .liquid {
+                Picker("유리",selection:$model.prefs.haze) { ForEach(Haze.allCases,id:\.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
+            }
+        }
+        Section("강조 색") {
+            TintPicker(prefs:$model.prefs)
+            note("고른 줄, 찾은 글자, 테두리, 새 버전 표시의 색입니다.")
         }
         Section("검색 창") {
             Picker("크기",selection:$model.prefs.scale) { ForEach(Scale.allCases,id:\.self) { Text($0.name).tag($0) } }
@@ -392,7 +405,7 @@ struct SettingsView: View {
         } message: { Text("고정한 것도 지웁니다. 되돌릴 수 없습니다.") }
         Section("붙여넣기") {
             LabeledContent("쓰던 앱에 바로 붙여넣기") {
-                if clips.access { Text("허용됨").foregroundStyle(Color.muted) } else { Button("권한 허용…") { Reach.askControl() } }
+                if clips.access { Text("허용됨").foregroundStyle(Color.secondary) } else { Button("권한 허용…") { Reach.askControl() } }
             }
             note("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.")
         }
@@ -406,7 +419,7 @@ struct SettingsView: View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:56,height:56).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:3) {
                     Text("DachsRun").font(.system(size:18,weight:.semibold))
-                    Text("버전 " + UpdatePackage.current).foregroundStyle(Color.muted)
+                    Text("버전 " + UpdatePackage.current).foregroundStyle(Color.secondary)
                 }
             }.padding(.vertical,4)
         }
@@ -423,12 +436,12 @@ struct SettingsView: View {
                     Button("취소",action:updater.cancel).disabled(updater.installing)
                 }
             }
-            Text("현재 버전 " + UpdatePackage.current + (updater.summary.isEmpty ? "" : " · " + updater.summary)).lineLimit(3).foregroundStyle(Color.muted)
+            Text("현재 버전 " + UpdatePackage.current + (updater.summary.isEmpty ? "" : " · " + updater.summary)).lineLimit(3).foregroundStyle(Color.secondary)
             if let reason = updater.blocked { note(reason) }
             if let failure = updater.lastFailure { Text(failure).lineLimit(3).foregroundStyle(Color.orange) }
         }
     }
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size:11)).foregroundStyle(Color.muted).fixedSize(horizontal:false,vertical:true)
+        Text(text).font(.system(size:11)).foregroundStyle(Color.secondary).fixedSize(horizontal:false,vertical:true)
     }
 }
