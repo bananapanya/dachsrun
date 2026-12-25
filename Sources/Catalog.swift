@@ -24,9 +24,10 @@ struct Field {
 }
 
 struct Entry: Identifiable {
-    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window }
-    enum Icon { case file(String), symbol(String) }
-    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab), window(Win), snap(Snap) }
+    enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window, snip, emoji, script }
+    enum Icon { case file(String), symbol(String), text(String) }
+    enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab), window(Win), snap(Snap),
+                                  control(Control), volume(Int), paste(String), type(String), script(URL,String), shortcut(String), scripts, welcome, report }
     let id: String
     let kind: Kind
     let title: String
@@ -42,36 +43,41 @@ struct Entry: Identifiable {
 
     static func app(_ name: String, _ others: [String], bundle: String, url: URL) -> Entry {
         let names = [name] + others.filter { $0 != name }
-        return Entry(id:"app:"+bundle,kind:.app,title:name,detail:"앱",icon:.file(url.path),action:.app(url),fields:names.map(Field.init))
+        return Entry(id:"app:"+bundle,kind:.app,title:name,detail:t("앱","App"),icon:.file(url.path),action:.app(url),fields:names.map(Field.init))
     }
 }
 
 /// Installed apps and System Settings, read from the usual folders. Nothing is written to disk.
 enum Catalog {
-    static func scan() -> [Entry] { commands + snaps + themes + apps() + panes(installed()) }
+    static func scan() -> [Entry] { commands + controls + snaps + themes + apps() + panes(installed()) + Scripts.entries() + Shortcuts.entries() }
+    static let controls = Control.offered.map(\.entry)
     /// Moves the window that was in use when the search opened.
     static let snaps = Snap.allCases.map(\.entry)
-    static let windows = Entry(id:"command:windows",kind:.command,title:"열린 창 보기",detail:"DachsRun",icon:.symbol("rectangle.3.group"),action:.windows,
-                               fields:["열린 창 보기","창 펼쳐 보기","데스크탑별 창","windows"].map(Field.init))
+    static let windows = Entry(id:"command:windows",kind:.command,title:t("열린 창 보기","Open Windows"),detail:"DachsRun",icon:.symbol("rectangle.3.group"),action:.windows,
+                               fields:(Tongue.both("열린 창 보기","Open Windows") + ["창 펼쳐 보기","데스크탑별 창","windows"]).map(Field.init))
     /// What DachsRun and the Mac do themselves. 설정 alone is left to System Settings.
-    static let clips = Entry(id:"command:clips",kind:.command,title:"클립보드 기록",detail:"DachsRun",icon:.symbol("doc.on.clipboard"),action:.clips,
-                             fields:["클립보드 기록","복사한 것","붙여넣기 기록","Clipboard History","paste"].map(Field.init))
-    static let commands: [Entry] = [windows,clips] + Power.allCases.map(\.entry) + [
-        Entry(id:"command:settings",kind:.command,title:"DachsRun 설정",detail:"DachsRun",icon:.symbol("gearshape"),action:.settings,
-              fields:["DachsRun 설정","닥스런 설정","환경설정","Settings","Preferences"].map(Field.init)),
-        Entry(id:"command:update",kind:.command,title:"업데이트 확인",detail:"DachsRun",icon:.symbol("arrow.triangle.2.circlepath"),action:.update,
-              fields:["업데이트 확인","DachsRun 업데이트","닥스런 업데이트","새 버전","Check for Updates"].map(Field.init)),
-        Entry(id:"command:leave",kind:.command,title:"DachsRun 종료",detail:"DachsRun",icon:.symbol("xmark.circle"),action:.leave,
-              fields:["DachsRun 종료","닥스런 종료","Quit DachsRun"].map(Field.init)),
+    static let clips = Entry(id:"command:clips",kind:.command,title:t("클립보드 기록","Clipboard History"),detail:"DachsRun",icon:.symbol("doc.on.clipboard"),action:.clips,
+                             fields:(Tongue.both("클립보드 기록","Clipboard History") + ["클립보드","복사한 것","붙여넣기 기록","paste"]).map(Field.init))
+    static let commands: [Entry] = [windows,clips,Emoji.command,Scripts.command] + Power.allCases.map(\.entry) + [
+        Entry(id:"command:welcome",kind:.command,title:t("처음 안내 보기","Show Welcome"),detail:"DachsRun",icon:.symbol("sparkles.rectangle.stack"),action:.welcome,
+              fields:(Tongue.both("처음 안내 보기","Show Welcome") + ["사용법","닥스런 도움말","Help"]).map(Field.init)),
+        Entry(id:"command:report",kind:.command,title:t("문제 신고","Report a Problem"),detail:"DachsRun",icon:.symbol("exclamationmark.bubble"),action:.report,
+              fields:(Tongue.both("문제 신고","Report a Problem") + ["닥스런 오류 신고"]).map(Field.init)),
+        Entry(id:"command:settings",kind:.command,title:t("DachsRun 설정","DachsRun Settings"),detail:"DachsRun",icon:.symbol("gearshape"),action:.settings,
+              fields:(Tongue.both("DachsRun 설정","DachsRun Settings") + ["닥스런 설정","환경설정","Settings","Preferences"]).map(Field.init)),
+        Entry(id:"command:update",kind:.command,title:t("업데이트 확인","Check for Updates"),detail:"DachsRun",icon:.symbol("arrow.triangle.2.circlepath"),action:.update,
+              fields:(Tongue.both("업데이트 확인","Check for Updates") + ["DachsRun 업데이트","닥스런 업데이트","새 버전","DachsRun Update"]).map(Field.init)),
+        Entry(id:"command:leave",kind:.command,title:t("DachsRun 종료","Quit DachsRun"),detail:"DachsRun",icon:.symbol("xmark.circle"),action:.leave,
+              fields:(Tongue.both("DachsRun 종료","Quit DachsRun") + ["닥스런 종료","DachsRun Quit"]).map(Field.init)),
     ]
 
     /// Changes the look without the settings. The first one opens them.
-    static let themes: [Entry] = [Entry(id:"command:looks",kind:.command,title:"테마 고르기",detail:"DachsRun",icon:.symbol("paintpalette"),action:.looks,
-                                        fields:["테마 고르기","테마","색 바꾸기","Themes"].map(Field.init))]
-        + Skin.allCases.map { Entry(id:"theme:"+$0.rawValue,kind:.command,title:$0.name + " 테마",detail:"DachsRun 테마",icon:.symbol($0.symbol),action:.skin($0),
-                                    fields:[$0.name + " 테마","테마 " + $0.name,$0.rawValue + " theme"].map(Field.init)) }
-        + Look.allCases.map { Entry(id:"look:"+$0.rawValue,kind:.command,title:$0 == .system ? "자동 밝기" : $0.name + " 테마",detail:"DachsRun 테마",icon:.symbol($0.symbol),action:.look($0),
-                                    fields:[$0.name + " 테마",$0.name + " 밝기","테마 " + $0.name,$0.rawValue + " theme"].map(Field.init)) }
+    static let themes: [Entry] = [Entry(id:"command:looks",kind:.command,title:t("테마 고르기","Choose a Theme"),detail:"DachsRun",icon:.symbol("paintpalette"),action:.looks,
+                                        fields:(Tongue.both("테마 고르기","Choose a Theme") + ["테마","색 바꾸기","Themes"]).map(Field.init))]
+        + Skin.allCases.map { Entry(id:"theme:"+$0.rawValue,kind:.command,title:$0.name + t(" 테마"," Theme"),detail:t("DachsRun 테마","DachsRun theme"),icon:.symbol($0.symbol),action:.skin($0),
+                                    fields:[$0.name + t(" 테마"," Theme"),t("테마 ","Theme ") + $0.name,$0.rawValue + " theme"].map(Field.init)) }
+        + Look.allCases.map { Entry(id:"look:"+$0.rawValue,kind:.command,title:$0 == .system ? t("자동 밝기","Auto Appearance") : $0.name + t(" 테마"," Theme"),detail:t("DachsRun 테마","DachsRun theme"),icon:.symbol($0.symbol),action:.look($0),
+                                    fields:[$0.name + t(" 테마"," Theme"),$0.name + t(" 밝기"," Appearance"),t("테마 ","Theme ") + $0.name,$0.rawValue + " theme"].map(Field.init)) }
 
     static func apps() -> [Entry] {
         let files = FileManager.default
@@ -86,7 +92,7 @@ enum Catalog {
             if name.hasSuffix(".app") { name.removeLast(4) }
             var others = [file]
             for key in ["CFBundleName","CFBundleDisplayName"] { if let other = info[key] as? String, !others.contains(other) { others.append(other) } }
-            found.append(.app(name,others + (spoken[bundle] ?? []),bundle:bundle,url:url))
+            found.append(.app(name,others + names(bundle,others),bundle:bundle,url:url))
         }
         add(URL(fileURLWithPath:"/System/Library/CoreServices/Finder.app"))
         while !folders.isEmpty {
@@ -100,10 +106,28 @@ enum Catalog {
         return found
     }
 
+    /// What an app is called besides what it is named, by its identifier or by one of its own names.
+    static func names(_ bundle: String, _ own: [String]) -> [String] {
+        (spoken[bundle] ?? []) + own.flatMap { called[$0.lowercased()] ?? [] }
+    }
+    /// By name, for apps that come from more than one place or whose identifier differs between versions.
+    static let called: [String:[String]] = [
+        "kakaotalk":["카카오톡","카톡"],"slack":["슬랙","스랙"],"line":["라인"],"whale":["웨일","네이버 웨일"],"naver whale":["웨일","네이버 웨일"],"visual studio code":["vscode"],"cursor":["커서"],"windsurf":["윈드서프"],"zed":["제드"],
+        "sublime text":["서브라임"],"android studio":["안드로이드 스튜디오"],"pycharm":["파이참"],"webstorm":["웹스톰"],"datagrip":["데이터그립"],"dbeaver":["디비버"],"tableplus":["테이블플러스"],
+        "sourcetree":["소스트리"],"github desktop":["깃허브 데스크탑"],"fork":["포크"],"insomnia":["인섬니아"],"orbstack":["오브스택"],"warp":["워프"],"ghostty":["고스티"],
+        "zoom.us":["줌"],"microsoft teams":["팀즈"],"microsoft onenote":["원노트"],"onedrive":["원드라이브"],"dropbox":["드롭박스"],"google drive":["구글 드라이브"],"evernote":["에버노트"],
+        "todoist":["투두이스트"],"things":["띵스"],"linear":["리니어"],"trello":["트렐로"],"asana":["아사나"],"canva":["캔바"],"sketch":["스케치"],"blender":["블렌더"],"framer":["프레이머"],
+        "adobe acrobat":["아크로뱃"],"adobe acrobat reader":["아크로뱃 리더"],"adobe premiere pro":["프리미어"],"adobe after effects":["애프터 이펙트","애펙"],"adobe lightroom":["라이트룸"],"adobe indesign":["인디자인"],
+        "final cut pro":["파이널 컷"],"logic pro":["로직"],"garageband":["개러지밴드"],"imovie":["아이무비"],"keynote":["키노트"],"pages":["페이지스"],"numbers":["넘버스"],
+        "davinci resolve":["다빈치 리졸브"],"obs":["오비에스"],"vlc":["브이엘씨"],"iina":["이나"],"steam":["스팀"],"whatsapp":["왓츠앱"],"signal":["시그널"],"messenger":["메신저"],"skype":["스카이프"],
+        "1password":["원패스워드"],"bitwarden":["비트워든"],"alfred":["알프레드"],"rectangle":["렉탱글"],"magnet":["마그넷"],"bettertouchtool":["베터터치툴"],"cleanmymac":["클린마이맥"],"parallels desktop":["패러렐즈"],
+        "chatgpt":["챗지피티","지피티"],"codex":["코덱스"],"perplexity":["퍼플렉시티"],"gemini":["제미나이"],"finder":["파인더"],"xcode":["엑스코드"],"testflight":["테스트플라이트"],
+    ]
     /// How Korean speakers say and type the names of apps that are only written in Latin letters.
     static let spoken: [String:[String]] = [
+        "com.apple.Safari":["사파리"],"com.apple.AppStore":["앱스토어","앱 스토어"],"com.apple.finder":["파인더"],"com.apple.TV":["애플 티비"],"com.apple.Siri":["시리"],
         "com.google.Chrome":["크롬","구글 크롬"],"com.microsoft.edgemac":["엣지"],"org.mozilla.firefox":["파이어폭스"],"com.brave.Browser":["브레이브"],
-        "company.thebrowser.Browser":["아크"],"com.tinyspeck.slackmacgap":["슬랙"],"notion.id":["노션"],"com.figma.Desktop":["피그마"],
+        "company.thebrowser.Browser":["아크"],"com.tinyspeck.slackmacgap":["슬랙","스랙"],"notion.id":["노션"],"com.figma.Desktop":["피그마"],
         "com.microsoft.VSCode":["브이에스코드","비주얼 스튜디오 코드"],"com.todesktop.230313mzl4w4u92":["커서"],"com.apple.dt.Xcode":["엑스코드"],
         "com.jetbrains.intellij":["인텔리제이"],"com.hnc.Discord":["디스코드"],"us.zoom.xos":["줌"],"com.microsoft.teams2":["팀즈"],
         "com.microsoft.Word":["워드"],"com.microsoft.Excel":["엑셀"],"com.microsoft.Powerpoint":["파워포인트","피피티"],"com.microsoft.Outlook":["아웃룩"],
@@ -116,7 +140,11 @@ enum Catalog {
 
     // MARK: - System Settings
 
-    struct Pane { let id: String, name: String, symbol: String, others: [String] }
+    struct Pane {
+        let id: String, name: String, symbol: String, others: [String]
+        /// As System Settings calls it. The English name is the first one without Hangul.
+        var title: String { Tongue.english ? ([name] + others).first { !Hangul.has($0) } ?? name : name }
+    }
     static let known: [Pane] = [
         Pane(id:"com.apple.wifi-settings-extension",name:"Wi‑Fi",symbol:"wifi",others:["wifi","와이파이","무선 인터넷"]),
         Pane(id:"com.apple.BluetoothSettings",name:"Bluetooth",symbol:"dot.radiowaves.left.and.right",others:["블루투스"]),
@@ -127,7 +155,7 @@ enum Catalog {
         Pane(id:"com.apple.SystemProfiler.AboutExtension",name:"정보",symbol:"info.circle",others:["About","이 Mac에 관하여"]),
         Pane(id:"com.apple.Software-Update-Settings.extension",name:"소프트웨어 업데이트",symbol:"arrow.down.circle",others:["Software Update"]),
         Pane(id:"com.apple.settings.Storage",name:"저장 공간",symbol:"internaldrive",others:["Storage","용량"]),
-        Pane(id:"com.apple.AirDrop-Handoff-Settings.extension",name:"AirDrop 및 연속성",symbol:"airplayaudio",others:["에어드롭","Handoff","핸드오프"]),
+        Pane(id:"com.apple.AirDrop-Handoff-Settings.extension",name:"AirDrop 및 연속성",symbol:"airplayaudio",others:["AirDrop & Handoff","에어드롭","Handoff","핸드오프"]),
         Pane(id:"com.apple.LoginItems-Settings.extension",name:"로그인 항목",symbol:"list.bullet",others:["Login Items","시작 프로그램","확장 프로그램"]),
         Pane(id:"com.apple.Localization-Settings.extension",name:"언어 및 지역",symbol:"globe",others:["Language & Region"]),
         Pane(id:"com.apple.Date-Time-Settings.extension",name:"날짜 및 시간",symbol:"clock",others:["Date & Time","시계"]),
@@ -149,10 +177,10 @@ enum Catalog {
         Pane(id:"com.apple.Screen-Time-Settings.extension",name:"스크린 타임",symbol:"hourglass",others:["Screen Time"]),
         Pane(id:"com.apple.Lock-Screen-Settings.extension",name:"잠금 화면",symbol:"lock",others:["Lock Screen","화면 끄기"]),
         Pane(id:"com.apple.settings.PrivacySecurity.extension",name:"개인정보 보호 및 보안",symbol:"hand.raised",others:["Privacy & Security","권한"]),
-        Pane(id:"com.apple.Touch-ID-Settings.extension",name:"Touch ID 및 암호",symbol:"touchid",others:["지문","비밀번호","터치 아이디"]),
+        Pane(id:"com.apple.Touch-ID-Settings.extension",name:"Touch ID 및 암호",symbol:"touchid",others:["Touch ID & Password","지문","비밀번호","터치 아이디"]),
         Pane(id:"com.apple.Users-Groups-Settings.extension",name:"사용자 및 그룹",symbol:"person.crop.circle",others:["Users & Groups","계정"]),
         Pane(id:"com.apple.Internet-Accounts-Settings.extension",name:"인터넷 계정",symbol:"at",others:["Internet Accounts"]),
-        Pane(id:"com.apple.systempreferences.AppleIDSettings",name:"Apple 계정",symbol:"person.crop.circle.badge.checkmark",others:["Apple ID","애플 계정","iCloud","아이클라우드"]),
+        Pane(id:"com.apple.systempreferences.AppleIDSettings",name:"Apple 계정",symbol:"person.crop.circle.badge.checkmark",others:["Apple Account","Apple ID","애플 계정","iCloud","아이클라우드"]),
         Pane(id:"com.apple.Keyboard-Settings.extension",name:"키보드",symbol:"keyboard",others:["Keyboard","입력 소스","한영 전환","키보드 단축키"]),
         Pane(id:"com.apple.Mouse-Settings.extension",name:"마우스",symbol:"computermouse",others:["Mouse","스크롤 방향"]),
         Pane(id:"com.apple.Trackpad-Settings.extension",name:"트랙패드",symbol:"rectangle.and.hand.point.up.left",others:["Trackpad","제스처"]),
@@ -166,8 +194,8 @@ enum Catalog {
     }
     static func panes(_ installed: Set<String>) -> [Entry] {
         known.filter { installed.contains($0.id) }.map { pane in
-            Entry(id:"pane:"+pane.id,kind:.pane,title:pane.name,detail:"시스템 설정",icon:.symbol(pane.symbol),action:.pane(pane.id),
-                  fields:([pane.name] + pane.others).map(Field.init))
+            Entry(id:"pane:"+pane.id,kind:.pane,title:pane.title,detail:t("시스템 설정","System Settings"),icon:.symbol(pane.symbol),action:.pane(pane.id),
+                  fields:([pane.title] + ([pane.name] + pane.others).filter { $0 != pane.title }).map(Field.init))
         }
     }
 }
@@ -178,7 +206,7 @@ enum Engine: String, Codable, CaseIterable {
     var name: String {
         switch self {
         case .google: return "Google"
-        case .naver: return "네이버"
+        case .naver: return t("네이버","Naver")
         case .youtube: return "YouTube"
         }
     }
@@ -196,7 +224,7 @@ enum Engine: String, Codable, CaseIterable {
         return parts.url!
     }
     func entry(_ text: String) -> Entry {
-        Entry(id:"web:"+rawValue,kind:.web,title:"‘\(text)’ 검색",detail:name,icon:.symbol(self == .youtube ? "play.rectangle" : "magnifyingglass"),action:.open(url(text)))
+        Entry(id:"web:"+rawValue,kind:.web,title:t("‘\(text)’ 검색","Search for “\(text)”"),detail:name,icon:.symbol(self == .youtube ? "play.rectangle" : "magnifyingglass"),action:.open(url(text)))
     }
 }
 
@@ -214,6 +242,6 @@ enum Address {
     }
     static func entry(_ text: String) -> Entry? {
         guard let url = url(text) else { return nil }
-        return Entry(id:"link",kind:.link,title:url.absoluteString,detail:"브라우저에서 열기",icon:.symbol("safari"),action:.open(url))
+        return Entry(id:"link",kind:.link,title:url.absoluteString,detail:t("브라우저에서 열기","Open in the browser"),icon:.symbol("safari"),action:.open(url))
     }
 }

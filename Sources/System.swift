@@ -8,36 +8,36 @@ enum Power: String, CaseIterable {
 
     private var words: (String,String,[String]) {
         switch self {
-        case .lock: return ("화면 잠금","lock",["잠금","Lock Screen","lock"])
-        case .sleep: return ("잠자기","moon.zzz",["Sleep","절전","슬립"])
-        case .dim: return ("디스플레이 끄기","moon",["모니터 끄기","Display Off"])
-        case .saver: return ("화면 보호기 시작","sparkles.tv",["Screen Saver","스크린 세이버"])
-        case .restart: return ("재시동","arrow.clockwise",["재시작","다시 시작","리부팅","Restart","reboot"])
-        case .shutdown: return ("시스템 종료","power",["전원 끄기","Mac 끄기","Shut Down","shutdown"])
-        case .logout: return ("로그아웃","rectangle.portrait.and.arrow.right",["Log Out","logout"])
-        case .trash: return ("휴지통 열기","trash",["휴지통","Trash"])
+        case .lock: return (t("화면 잠금","Lock Screen"),"lock",["화면 잠금","잠금","Lock Screen","lock"])
+        case .sleep: return (t("잠자기","Sleep"),"moon.zzz",["잠자기","Sleep","절전","슬립"])
+        case .dim: return (t("디스플레이 끄기","Turn Off Display"),"moon",["디스플레이 끄기","모니터 끄기","Display Off"])
+        case .saver: return (t("화면 보호기 시작","Start Screen Saver"),"sparkles.tv",["화면 보호기 시작","Screen Saver","스크린 세이버"])
+        case .restart: return (t("재시동","Restart"),"arrow.clockwise",["재시동","재시작","다시 시작","리부팅","Restart","reboot"])
+        case .shutdown: return (t("시스템 종료","Shut Down"),"power",["시스템 종료","전원 끄기","Mac 끄기","Shut Down","shutdown"])
+        case .logout: return (t("로그아웃","Log Out"),"rectangle.portrait.and.arrow.right",["로그아웃","Log Out","logout"])
+        case .trash: return (t("휴지통 열기","Open Trash"),"trash",["휴지통 열기","휴지통","Trash"])
         }
     }
     /// macOS asks before it goes on.
     var asks: Bool { [.restart,.shutdown,.logout].contains(self) }
     var entry: Entry {
         let (name,symbol,others) = words
-        return Entry(id:"command:"+rawValue,kind:.command,title:name,detail:asks ? "시스템 · 확인 후" : "시스템",icon:.symbol(symbol),action:.power(self),
-                     fields:([name] + others).map(Field.init))
+        return Entry(id:"command:"+rawValue,kind:.command,title:name,detail:asks ? t("시스템 · 확인 후","System · asks first") : t("시스템","System"),icon:.symbol(symbol),action:.power(self),
+                     fields:([name] + others.filter { $0 != name }).map(Field.init))
     }
 
     /// Nil when it was done, or the reason it was not.
     func run() -> String? {
         switch self {
-        case .lock: return Self.lock() ? nil : "화면을 잠그지 못했습니다"
-        case .sleep: return Self.tool("/usr/bin/pmset",["sleepnow"]) ? nil : "잠자기로 들어가지 못했습니다"
-        case .dim: return Self.tool("/usr/bin/pmset",["displaysleepnow"]) ? nil : "디스플레이를 끄지 못했습니다"
-        case .saver: return NSWorkspace.shared.open(Self.saverApp) ? nil : "화면 보호기를 시작하지 못했습니다"
-        case .restart: return Self.tell(AEEventID(kAEShowRestartDialog)) ? nil : "재시동을 요청하지 못했습니다"
-        case .shutdown: return Self.tell(AEEventID(kAEShowShutdownDialog)) ? nil : "시스템 종료를 요청하지 못했습니다"
-        case .logout: return Self.tell(AEEventID(kAELogOut)) ? nil : "로그아웃을 요청하지 못했습니다"
+        case .lock: return Self.lock() ? nil : t("화면을 잠그지 못했습니다","The screen could not be locked")
+        case .sleep: return Self.tool("/usr/bin/pmset",["sleepnow"]) ? nil : t("잠자기로 들어가지 못했습니다","The Mac could not be put to sleep")
+        case .dim: return Self.tool("/usr/bin/pmset",["displaysleepnow"]) ? nil : t("디스플레이를 끄지 못했습니다","The display could not be turned off")
+        case .saver: return NSWorkspace.shared.open(Self.saverApp) ? nil : t("화면 보호기를 시작하지 못했습니다","The screen saver could not be started")
+        case .restart: return Self.tell(AEEventID(kAEShowRestartDialog)) ? nil : t("재시동을 요청하지 못했습니다","macOS could not be asked to restart")
+        case .shutdown: return Self.tell(AEEventID(kAEShowShutdownDialog)) ? nil : t("시스템 종료를 요청하지 못했습니다","macOS could not be asked to shut down")
+        case .logout: return Self.tell(AEEventID(kAELogOut)) ? nil : t("로그아웃을 요청하지 못했습니다","macOS could not be asked to log out")
         case .trash:
-            guard let trash = FileManager.default.urls(for:.trashDirectory,in:.userDomainMask).first, NSWorkspace.shared.open(trash) else { return "휴지통을 열지 못했습니다" }
+            guard let trash = FileManager.default.urls(for:.trashDirectory,in:.userDomainMask).first, NSWorkspace.shared.open(trash) else { return t("휴지통을 열지 못했습니다","The Trash could not be opened") }
             return nil
         }
     }

@@ -87,35 +87,35 @@ enum Skin: String, Codable, CaseIterable {
     case plain, liquid, pixel, terminal, dachs, hanji, celadon, forest, cherry, lavender, ocean, sunset
     var name: String {
         switch self {
-        case .plain: return "기본"
-        case .liquid: return "리퀴드"
-        case .pixel: return "픽셀"
-        case .terminal: return "터미널"
-        case .dachs: return "닥스"
-        case .hanji: return "한지"
-        case .celadon: return "청자"
-        case .forest: return "숲"
-        case .cherry: return "벚꽃"
-        case .lavender: return "라벤더"
-        case .ocean: return "바다"
-        case .sunset: return "노을"
+        case .plain: return t("기본","Plain")
+        case .liquid: return t("리퀴드","Liquid")
+        case .pixel: return t("픽셀","Pixel")
+        case .terminal: return t("터미널","Terminal")
+        case .dachs: return t("닥스","Dachs")
+        case .hanji: return t("한지","Hanji")
+        case .celadon: return t("청자","Celadon")
+        case .forest: return t("숲","Forest")
+        case .cherry: return t("벚꽃","Cherry")
+        case .lavender: return t("라벤더","Lavender")
+        case .ocean: return t("바다","Ocean")
+        case .sunset: return t("노을","Sunset")
         }
     }
     /// Said of the chosen theme in the settings.
     var note: String {
         switch self {
-        case .plain: return "macOS의 창과 강조 색을 그대로 따릅니다."
-        case .liquid: return "뒤가 비치는 유리입니다. 둥근 모서리에 macOS의 강조 색을 씁니다."
-        case .pixel: return "계단 모서리, 굵은 테두리, 고정폭 글자에 아이콘도 도트로 그립니다."
-        case .terminal: return "고정폭 글자와 초록 글씨, 가는 주사선입니다."
-        case .dachs: return "닥스훈트의 갈색입니다."
-        case .hanji: return "한지에 먹과 인주입니다. 명조 글자를 쓰고, 어두울 때는 먹색 바탕입니다."
-        case .celadon: return "청자의 옥색입니다."
-        case .forest: return "이끼와 나뭇잎의 초록입니다."
-        case .cherry: return "벚꽃의 분홍입니다."
-        case .lavender: return "라벤더의 보라입니다."
-        case .ocean: return "바다의 파랑입니다."
-        case .sunset: return "주황에서 보라로 번지는 그러데이션입니다."
+        case .plain: return t("macOS의 창과 강조 색을 그대로 따릅니다.","Follows the windows and the accent color of macOS.")
+        case .liquid: return t("뒤가 비치는 유리입니다. 둥근 모서리에 macOS의 강조 색을 씁니다.","Clear glass with round corners and the accent color of macOS.")
+        case .pixel: return t("계단 모서리, 굵은 테두리, 고정폭 글자에 아이콘도 도트로 그립니다.","Stepped corners, thick borders, monospaced letters, and icons drawn in dots.")
+        case .terminal: return t("고정폭 글자와 초록 글씨, 가는 주사선입니다.","Monospaced green letters and faint scan lines.")
+        case .dachs: return t("닥스훈트의 갈색입니다.","The brown of a dachshund.")
+        case .hanji: return t("한지에 먹과 인주입니다. 명조 글자를 쓰고, 어두울 때는 먹색 바탕입니다.","Ink and a red seal on Korean paper. Serif letters, and an ink-dark ground at night.")
+        case .celadon: return t("청자의 옥색입니다.","The jade of Korean celadon.")
+        case .forest: return t("이끼와 나뭇잎의 초록입니다.","The green of moss and leaves.")
+        case .cherry: return t("벚꽃의 분홍입니다.","The pink of cherry blossom.")
+        case .lavender: return t("라벤더의 보라입니다.","The purple of lavender.")
+        case .ocean: return t("바다의 파랑입니다.","The blue of the sea.")
+        case .sunset: return t("주황에서 보라로 번지는 그러데이션입니다.","A gradient from orange to purple.")
         }
     }
     var symbol: String {
@@ -185,9 +185,9 @@ enum Haze: String, Codable, CaseIterable {
     case thin, usual, thick
     var name: String {
         switch self {
-        case .thin: return "맑게"
-        case .usual: return "보통"
-        case .thick: return "진하게"
+        case .thin: return t("맑게","Clear")
+        case .usual: return t("보통","Medium")
+        case .thick: return t("진하게","Dense")
         }
     }
     var veil: CGFloat {
@@ -383,7 +383,7 @@ struct ClearButton: View {
     var body: some View {
         if shown {
             Button(action:action) { Image(systemName:Theme.skin == .pixel ? "xmark" : "xmark.circle.fill").font(.system(size:size,weight:Theme.skin == .pixel ? .bold : .regular)).foregroundStyle(Color.muted).contentShape(Rectangle()) }
-                .buttonStyle(.plain).focusable(false).help("지우기 (esc)").accessibilityLabel("입력 지우기")
+                .buttonStyle(.plain).focusable(false).help(t("지우기 (esc)","Clear (esc)")).accessibilityLabel(t("입력 지우기","Clear the text"))
         }
     }
 }

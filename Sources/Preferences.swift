@@ -6,9 +6,9 @@ enum Look: String, Codable, CaseIterable {
     case system, light, dark
     var name: String {
         switch self {
-        case .system: return "자동"
-        case .light: return "라이트"
-        case .dark: return "다크"
+        case .system: return t("자동","Auto")
+        case .light: return t("라이트","Light")
+        case .dark: return t("다크","Dark")
         }
     }
     var symbol: String {
@@ -26,18 +26,18 @@ enum Tint: String, Codable, CaseIterable {
     case system, red, orange, yellow, green, teal, blue, indigo, purple, pink, graphite, custom
     var name: String {
         switch self {
-        case .system: return "테마 색"
-        case .yellow: return "노랑"
-        case .teal: return "청록"
-        case .indigo: return "남색"
-        case .custom: return "직접 고르기"
-        case .blue: return "파랑"
-        case .purple: return "보라"
-        case .pink: return "분홍"
-        case .red: return "빨강"
-        case .orange: return "주황"
-        case .green: return "초록"
-        case .graphite: return "회색"
+        case .system: return t("테마 색","Theme Color")
+        case .yellow: return t("노랑","Yellow")
+        case .teal: return t("청록","Teal")
+        case .indigo: return t("남색","Indigo")
+        case .custom: return t("직접 고르기","Custom")
+        case .blue: return t("파랑","Blue")
+        case .purple: return t("보라","Purple")
+        case .pink: return t("분홍","Pink")
+        case .red: return t("빨강","Red")
+        case .orange: return t("주황","Orange")
+        case .green: return t("초록","Green")
+        case .graphite: return t("회색","Graphite")
         }
     }
     /// Nil leaves it to the theme. Custom is the colour of one's own, as #RRGGBB.
@@ -64,10 +64,10 @@ enum Scale: String, Codable, CaseIterable {
     case small, usual, large, larger
     var name: String {
         switch self {
-        case .small: return "작게"
-        case .usual: return "보통"
-        case .large: return "크게"
-        case .larger: return "아주 크게"
+        case .small: return t("작게","Small")
+        case .usual: return t("보통","Medium")
+        case .large: return t("크게","Large")
+        case .larger: return t("아주 크게","Extra Large")
         }
     }
     var factor: CGFloat {
@@ -83,7 +83,16 @@ enum Scale: String, Codable, CaseIterable {
 /// Where on the display the search window opens.
 enum Place: String, Codable, CaseIterable {
     case top, middle
-    var name: String { self == .top ? "위쪽" : "가운데" }
+    var name: String { self == .top ? t("위쪽","Top") : t("가운데","Center") }
+}
+
+/// A key that opens one thing from any app, without the search.
+struct Hot: Codable, Equatable, Identifiable {
+    /// The entry it opens.
+    var id: String
+    /// What that is called, for when it is gone.
+    var title: String
+    var key = Shortcut.off
 }
 
 struct Preferences: Codable, Equatable {
@@ -110,6 +119,8 @@ struct Preferences: Codable, Equatable {
     var learns = true
     /// Look for files and folders as well.
     var files = true
+    /// On other disks too, not only in the home folder.
+    var drives = false
     /// Look for tabs of the open browsers as well.
     var tabs = true
     /// List the windows of an open app under it when it has several.
@@ -125,6 +136,10 @@ struct Preferences: Codable, Equatable {
     /// Names of one's own for apps, settings and commands, and for places on the web.
     var nicks = [Nick]()
     var spots = [Spot]()
+    /// Texts of one's own, pasted by their names.
+    var snips = [Snip]()
+    /// Keys for single things.
+    var hots = [Hot]()
     /// Only the keys that differ from the usual ones, by the name of what they do.
     var keys = [String:Shortcut]()
     var autoUpdate = false
@@ -154,6 +169,7 @@ struct Preferences: Codable, Equatable {
         engine = value(.engine,engine)
         learns = value(.learns,learns)
         files = value(.files,files)
+        drives = value(.drives,drives)
         tabs = value(.tabs,tabs)
         unfolds = value(.unfolds,unfolds)
         browser = value(.browser,browser)
@@ -163,6 +179,8 @@ struct Preferences: Codable, Equatable {
         via = value(.via,via)
         nicks = value(.nicks,nicks)
         spots = value(.spots,spots)
+        snips = value(.snips,snips)
+        hots = value(.hots,hots)
         keys = value(.keys,keys)
         autoUpdate = value(.autoUpdate,autoUpdate)
         clips = value(.clips,clips)
@@ -172,8 +190,10 @@ struct Preferences: Codable, Equatable {
     func key(_ act: Act) -> Shortcut { keys[act.rawValue] ?? act.standard }
     mutating func set(_ act: Act, _ key: Shortcut) { keys[act.rawValue] = key == act.standard ? nil : key }
     /// The keys in use besides the one for this act, with their names. No two may be the same.
-    func taken(besides act: Act) -> [(String,Shortcut)] {
-        [("검색",key),("열린 창 보기",windows),("클립보드 기록",clipKey)] + Act.editable.filter { $0 != act }.map { ($0.name,key($0)) }
+    func taken(besides act: Act) -> [(String,Shortcut)] { global() + Act.editable.filter { $0 != act }.map { ($0.name,key($0)) } }
+    /// The keys that work in every app, with what they open, besides the one for this entry.
+    func global(besides id: String? = nil) -> [(String,Shortcut)] {
+        [(t("검색","Search"),key),(t("열린 창 보기","Open Windows"),windows),(t("클립보드 기록","Clipboard History"),clipKey)] + hots.filter { $0.id != id }.map { ($0.title,$0.key) }
     }
     static func load(_ store: UserDefaults) -> Preferences {
         store.data(forKey:"preferences").flatMap { try? JSONDecoder().decode(Preferences.self,from:$0) } ?? Preferences()
@@ -185,8 +205,8 @@ enum LoginItem {
     static var on: Bool { [.enabled,.requiresApproval].contains(SMAppService.mainApp.status) }
     static var note: String {
         switch SMAppService.mainApp.status {
-        case .requiresApproval: return "시스템 설정의 로그인 항목에서 허용하세요."
-        case .notFound: return "응용 프로그램 폴더로 옮겨 다시 여세요."
+        case .requiresApproval: return t("시스템 설정의 로그인 항목에서 허용하세요.","Allow it under Login Items in System Settings.")
+        case .notFound: return t("응용 프로그램 폴더로 옮겨 다시 여세요.","Move DachsRun to the Applications folder and open it again.")
         default: return ""
         }
     }
@@ -194,6 +214,6 @@ enum LoginItem {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             return note
-        } catch { return "변경 실패 · " + error.localizedDescription }
+        } catch { return t("변경 실패 · ","Could not be changed · ") + error.localizedDescription }
     }
 }

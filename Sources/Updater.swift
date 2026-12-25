@@ -29,11 +29,11 @@ enum UpdatePackage {
         case metadata, signed, mount, location, version
         var errorDescription:String? {
             switch self {
-            case .metadata: return "정식 릴리스 정보를 확인할 수 없습니다."
-            case .signed: return "개발자 서명 또는 macOS 검증을 통과하지 못했습니다."
-            case .mount: return "다운로드한 디스크 이미지를 열 수 없습니다."
-            case .location: return "서명된 정식 앱을 쓰기 가능한 응용 프로그램 폴더에서 실행하세요."
-            case .version: return "업데이트 버전 또는 macOS 요구 사항을 확인하세요."
+            case .metadata: return t("정식 릴리스 정보를 확인할 수 없습니다.","The release could not be confirmed.")
+            case .signed: return t("개발자 서명 또는 macOS 검증을 통과하지 못했습니다.","It did not pass the check of its signature by macOS.")
+            case .mount: return t("다운로드한 디스크 이미지를 열 수 없습니다.","The downloaded disk image could not be opened.")
+            case .location: return t("서명된 정식 앱을 쓰기 가능한 응용 프로그램 폴더에서 실행하세요.","Run the signed app from an Applications folder you can write to.")
+            case .version: return t("업데이트 버전 또는 macOS 요구 사항을 확인하세요.","Check the version of the update and the macOS it needs.")
             }
         }
     }
@@ -202,16 +202,16 @@ final class RunUpdater:ObservableObject {
     // An update found by the automatic check waits for a moment when a restart disturbs nothing.
     var waitingForIdle:Bool { automatic && staged && !installing }
     var badge:String? {
-        if replacing != nil { return "설치 중" }
-        if let version = stagedVersion { return "\(version) 설치 준비됨" }
+        if replacing != nil { return t("설치 중","Installing") }
+        if let version = stagedVersion { return t("\(version) 설치 준비됨","\(version) is ready") }
         guard let version = available else { return nil }
-        return checking ? (verifying ? "검증 중" : downloading) : "새 버전 \(version)"
+        return checking ? (verifying ? t("검증 중","Checking") : downloading) : t("새 버전 \(version)","New version \(version)")
     }
-    private var downloading:String { "다운로드 중" + (progress.map { " \($0)%" } ?? "") }
+    private var downloading:String { t("다운로드 중","Downloading") + (progress.map { " \($0)%" } ?? "") }
     /// The result line in the settings. It follows the download and says more than the badge has room for.
     var summary:String {
         guard checking, let version = available else { return status }
-        return "새 버전 \(version) " + (verifying ? "검증 중…" : downloading + (progress == nil ? "…" : ""))
+        return t("새 버전 \(version) ","New version \(version) · ") + (verifying ? t("검증 중…","Checking…") : downloading + (progress == nil ? "…" : ""))
     }
     static func percent(_ done:Int64,of total:Int64) -> Int? {
         total > 0 ? Int(min(max(done,0),total) * 100 / total) : nil
@@ -235,7 +235,7 @@ final class RunUpdater:ObservableObject {
         guard !checking, !staged, !installing else { return }
         checking = true
         available = nil
-        status = "확인 중…"
+        status = t("확인 중…","Checking…")
         let token = generation
         let endpoint = URL(string:"https://api.github.com/repos/\(UpdatePackage.repository)/releases/latest")!
         network.dataTask(with:endpoint) { data,response,error in
@@ -254,9 +254,9 @@ final class RunUpdater:ObservableObject {
                 switch result {
                 case .success(let version?):
                     self.available = version
-                    self.status = "새 버전 \(version)"
+                    self.status = t("새 버전 \(version)","New version \(version)")
                     if self.automatic { self.prepare(version) }
-                case .success(nil): self.status = "최신 버전"
+                case .success(nil): self.status = t("최신 버전","Up to date")
                 case .failure(let error): self.status = error.localizedDescription
                 }
             }
@@ -288,7 +288,7 @@ final class RunUpdater:ObservableObject {
         replacing = version
         restartWhenReady = false
         lastFailure = nil
-        status = "새 버전 \(version) 설치 중…"
+        status = t("새 버전 \(version) 설치 중…","Installing version \(version)…")
         let app = Bundle.main.bundleURL
         installer.async {
             let result = Result<Void,Error> { try self.replace(app,with:url,version:version) }
@@ -298,12 +298,12 @@ final class RunUpdater:ObservableObject {
                 case .success:
                     // Still marked as installing: nothing else may start before the app quits.
                     if UpdatePackage.relaunch(app) { NSApp.terminate(nil) }
-                    else { self.replacing = nil; self.status = "새 버전 \(version) 설치 완료 · DachsRun을 종료한 뒤 다시 여세요" }
+                    else { self.replacing = nil; self.status = t("새 버전 \(version) 설치 완료 · DachsRun을 종료한 뒤 다시 여세요","Version \(version) is installed · quit DachsRun and open it again") }
                 case .failure(let error):
                     self.installing = false
                     self.replacing = nil
                     self.status = ""
-                    self.lastFailure = "업데이트 실패 · " + error.localizedDescription
+                    self.lastFailure = t("업데이트 실패 · ","The update failed · ") + error.localizedDescription
                 }
             }
         }
@@ -312,7 +312,7 @@ final class RunUpdater:ObservableObject {
         guard !checking, !staged, version == available, UpdatePackage.valid(version) else { return }
         let token = generation
         checking = true
-        status = "새 버전 \(version) 다운로드 및 검증 중…"
+        status = t("새 버전 \(version) 다운로드 및 검증 중…","Downloading and checking version \(version)…")
         let url = URL(string:"https://github.com/\(UpdatePackage.repository)/releases/download/v\(version)/DachsRun-\(version).dmg")!
         let network = self.network
         DispatchQueue.global(qos:.utility).async {
@@ -356,7 +356,7 @@ final class RunUpdater:ObservableObject {
                     self.pending = (app,version)
                     self.staged = true
                     self.available = nil
-                    self.status = "새 버전 \(version) 설치 준비 완료"
+                    self.status = t("새 버전 \(version) 설치 준비 완료","Version \(version) is ready to install")
                     if self.restartWhenReady { self.install() }
                 }
             }

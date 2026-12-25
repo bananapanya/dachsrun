@@ -10,10 +10,11 @@
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleShortVersionString</key><string>0.1.0</string>
  <key>CFBundleVersion</key><string>1</string>
- <key>CFBundleDevelopmentRegion</key><string>ko</string>
+ <key>CFBundleDevelopmentRegion</key><string>en</string>
  <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>LSUIElement</key><true/>
  <key>NSHighResolutionCapable</key><true/>
- <key>NSAppleEventsUsageDescription</key><string>재시동, 시스템 종료, 로그아웃을 고르면 macOS에 요청합니다. macOS가 먼저 확인 창을 띄웁니다.</string>
+ <key>NSBluetoothAlwaysUsageDescription</key><string>Choosing “Toggle Bluetooth” turns Bluetooth on or off. DachsRun looks for no devices.</string>
+ <key>NSAppleEventsUsageDescription</key><string>Choosing Restart, Shut Down or Log Out asks macOS for it. macOS shows its own dialog first.</string>
 </dict>
 </plist>

@@ -9,17 +9,17 @@ enum Dates {
         case until(Date)
         case between(Date,Date)
     }
-    private static let units: [(String,Unit)] = [("주일",.week),("개월",.month),("일",.day),("주",.week),("달",.month),("년",.year)]
-    private static let near: [String:Int] = ["그저께":-2,"그제":-2,"어제":-1,"오늘":0,"내일":1,"모레":2,"글피":3]
+    private static let units: [(String,Unit)] = [("days",.day),("day",.day),("weeks",.week),("week",.week),("months",.month),("month",.month),("years",.year),("year",.year),("주일",.week),("개월",.month),("일",.day),("주",.week),("달",.month),("년",.year)]
+    private static let near: [String:Int] = ["그저께":-2,"그제":-2,"어제":-1,"오늘":0,"내일":1,"모레":2,"글피":3,"yesterday":-1,"today":0,"tomorrow":1]
     /// Which way a span goes from a day.
-    private static let ways = [("이후",1),("뒤",1),("후",1),("전",-1)]
+    private static let ways = [("이후",1),("뒤",1),("후",1),("전",-1),("fromnow",1),("later",1),("after",1),("ago",-1),("before",-1)]
     private static let full = [#"^(\d{4})([-./])(\d{1,2})\2(\d{1,2})\.?$"#,#"^(\d{4})년(\d{1,2})월(\d{1,2})일$"#].map { try! NSRegularExpression(pattern:$0) }
     private static let short = try! NSRegularExpression(pattern:#"^(\d{1,2})월(\d{1,2})일$"#)
     private static func calendar(_ zone: TimeZone) -> Calendar { var calendar = Calendar(identifier:.gregorian); calendar.timeZone = zone; return calendar }
 
     /// What the text asks for, or nil when it is something else. Spaces say nothing here.
     static func read(_ text: String, now: Date = Date(), zone: TimeZone = .current) -> Answer? {
-        let calendar = calendar(zone), today = calendar.startOfDay(for:now), text = text.filter { !$0.isWhitespace }
+        let calendar = calendar(zone), today = calendar.startOfDay(for:now), text = text.lowercased().filter { !$0.isWhitespace }
         guard (2...40).contains(text.count) else { return nil }
         for mark in ["~","부터"] {
             guard let cut = text.range(of:mark), let first = date(String(text[..<cut.lowerBound]),today,calendar) else { continue }
@@ -41,7 +41,7 @@ enum Dates {
         if text.hasSuffix("까지"), let last = date(String(text.dropLast(2)),today,calendar) { return .until(last.0) }
         if let one = date(text,today,calendar) { return .date(one.0) }
         // 100일 뒤 from today, or 3월 1일 100일 뒤.
-        if let far = away(text) { return moved(today,far.0,far.1,calendar).map(Answer.date) }
+        if let far = away(text) ?? (text.hasPrefix("in") ? span(String(text.dropFirst(2))) : nil) { return moved(today,far.0,far.1,calendar).map(Answer.date) }
         for cut in text.indices.dropFirst() {
             guard let far = away(String(text[cut...])), let first = date(String(text[..<cut]),today,calendar) else { continue }
             return moved(first.0,far.0,far.1,calendar).map(Answer.date)
@@ -109,14 +109,17 @@ enum Dates {
     }
 
     /// 66일 남음, 3일 지남.
-    static func distance(_ days: Int) -> String { days == 0 ? "오늘" : "\(Calc.show(Decimal(abs(days))))일 " + (days > 0 ? "남음" : "지남") }
+    static func distance(_ days: Int) -> String {
+        let count = Calc.show(Decimal(abs(days)))
+        return days == 0 ? t("오늘","Today") : t("\(count)일 " + (days > 0 ? "남음" : "지남"),"\(count) \(abs(days) == 1 ? "day" : "days") " + (days > 0 ? "left" : "ago"))
+    }
     static func entry(_ text: String, now: Date = Date(), zone: TimeZone = .current) -> Entry? {
         guard let answer = read(text,now:now,zone:zone) else { return nil }
         let calendar = calendar(zone), today = calendar.startOfDay(for:now)
         func days(_ from: Date, _ to: Date) -> Int { calendar.dateComponents([.day],from:from,to:to).day ?? 0 }
-        func shown(_ date: Date, _ form: String = "y년 M월 d일 EEEE") -> String {
+        func shown(_ date: Date, _ form: String = t("y년 M월 d일 EEEE","EEEE, MMMM d, y")) -> String {
             let format = DateFormatter()
-            (format.calendar,format.timeZone,format.locale,format.dateFormat) = (calendar,zone,Locale(identifier:form == "yyyy-MM-dd" ? "en_US_POSIX" : "ko_KR"),form)
+            (format.calendar,format.timeZone,format.locale,format.dateFormat) = (calendar,zone,Locale(identifier:form == "yyyy-MM-dd" ? "en_US_POSIX" : t("ko_KR","en_US")),form)
             return format.string(from:date)
         }
         func made(_ title: String, _ detail: String, _ copies: String) -> Entry {
@@ -127,6 +130,10 @@ enum Dates {
         case .until(let date): return made(distance(days(today,date)),shown(date),"\(days(today,date))")
         case .between(let first,let last):
             let count = days(first,last), weeks = abs(count)/7, rest = abs(count)%7
+            if Tongue.english {
+                func some(_ count: Int, _ unit: String) -> String { "\(Calc.show(Decimal(count))) \(unit)\(abs(count) == 1 ? "" : "s")" }
+                return made(some(count,"day"),(weeks == 0 ? "" : some(weeks,"week") + (rest > 0 ? " " + some(rest,"day") : "") + " · ") + "\(Calc.show(Decimal(abs(count)+1))) with the first day","\(count)")
+            }
             return made("\(Calc.show(Decimal(count)))일",weeks == 0 ? "첫날 포함 \(abs(count)+1)일" : "\(weeks)주" + (rest > 0 ? " \(rest)일" : "") + " · 첫날 포함 \(Calc.show(Decimal(abs(count)+1)))일","\(count)")
         }
     }

@@ -13,6 +13,16 @@ enum Hangul {
     /// Vowels that are still open while typing: ㅗ may become ㅘ, ㅙ or ㅚ.
     private static let wider: [Int:[Int]] = [8:[9,10,11],13:[14,15,16],18:[19]]
 
+    /// Whether any syllable or letter of Hangul is in it.
+    static func has(_ text: String) -> Bool { text.unicodeScalars.contains { (0xAC00...0xD7A3).contains($0.value) || (0x1100...0x11FF).contains($0.value) || (0x3131...0x318E).contains($0.value) } }
+    /// Every syllable taken apart: 계산 is ㄱㅖㅅㅏㄴ. What is no syllable stays as it is.
+    static func jamo(_ units: ArraySlice<UInt16>) -> [UInt16] {
+        units.flatMap { c -> [UInt16] in
+            guard isSyllable(c) else { return [c] }
+            let place = Int(c - 0xAC00), final = finals[place%28]
+            return [initials[place/588],vowels[place%588/28]] + (final == 0 ? [] : [final])
+        }
+    }
     static func isSyllable(_ c: UInt16) -> Bool { c >= 0xAC00 && c <= 0xD7A3 }
     static func isConsonant(_ c: UInt16) -> Bool { c >= 0x3131 && c <= 0x314E }
     static func isVowel(_ c: UInt16) -> Bool { c >= 0x314F && c <= 0x3163 }
@@ -102,6 +112,8 @@ enum Hangul {
 /// One word of a search.
 struct Term {
     let units: [UInt16]
+    /// The same as they are pressed on the keyboard, to be compared letter by letter.
+    var letters: [UInt16] { Hangul.jamo(units[...]) }
     let hangul: Bool
     init(_ word: String) {
         units = Search.normalize(word).flatMap(Hangul.split)
@@ -158,7 +170,9 @@ struct Query {
     let other: [Term?]
     var isEmpty: Bool { terms.isEmpty }
     init(_ text: String) {
-        let words = text.precomposedStringWithCanonicalMapping.split(whereSeparator:\.isWhitespace).map(String.init)
+        let all = text.precomposedStringWithCanonicalMapping.split(whereSeparator:\.isWhitespace).map(String.init)
+        // The mark in Privacy & Security names nothing by itself.
+        let spoken = all.filter { $0.contains { $0.isLetter || $0.isNumber } }, words = spoken.isEmpty ? all : spoken
         terms = words.map(Term.init)
         other = words.map { word in
             guard word.count >= 2 else { return nil }

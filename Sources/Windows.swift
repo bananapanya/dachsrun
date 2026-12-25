@@ -11,7 +11,7 @@ struct Desk: Identifiable, Equatable {
     var full = false
     /// The identifier macOS gives the display.
     var screen = ""
-    func title(_ displays: Int) -> String { (displays > 1 ? "모니터 \(display+1) · " : "") + (full ? "전체 화면" : "데스크탑 \(number)") }
+    func title(_ displays: Int) -> String { (displays > 1 ? t("모니터 \(display+1) · ","Display \(display+1) · ") : "") + (full ? t("전체 화면","Full Screen") : t("데스크탑 \(number)","Desktop \(number)")) }
 }
 struct Win: Identifiable, Equatable {
     /// In sight on its desktop, put away in the Dock, or gone with an app that was hidden as a whole.
@@ -32,8 +32,8 @@ struct Win: Identifiable, Equatable {
     /// What is to be known of it besides its name, or nothing for one in plain sight.
     var note: String {
         switch state {
-        case .docked: return "최소화됨"
-        case .hidden: return "앱 가려짐"
+        case .docked: return t("최소화됨","Minimized")
+        case .hidden: return t("앱 가려짐","App hidden")
         case .shown: return away
         }
     }
@@ -254,14 +254,14 @@ enum Reach {
     }
     /// Lays a window where it was asked to go. Nil when it is there, or the reason it is not.
     static func lay(_ node: AXUIElement?, _ snap: Snap) -> String? {
-        guard control else { askControl(); return "창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요" }
-        guard let node, let now = frame(node) else { return "옮길 창이 없습니다" }
-        guard !flag(node,"AXFullScreen") else { return "전체 화면은 옮길 수 없습니다" }
+        guard control else { askControl(); return t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings") }
+        guard let node, let now = frame(node) else { return t("옮길 창이 없습니다","There is no window to move") }
+        guard !flag(node,"AXFullScreen") else { return t("전체 화면은 옮길 수 없습니다","Full screen windows cannot be moved") }
         let areas = NSScreen.screens.map(usable)
-        guard let wanted = snap.frame(now,areas) else { return "모니터가 하나뿐입니다" }
-        guard put(node,wanted), let new = frame(node) else { return "이 창은 옮길 수 없습니다" }
+        guard let wanted = snap.frame(now,areas) else { return t("모니터가 하나뿐입니다","There is only one display") }
+        guard put(node,wanted), let new = frame(node) else { return t("이 창은 옮길 수 없습니다","This window cannot be moved") }
         // An app may hold on to a least size, but the window has to be where it was sent.
-        return abs(new.minX-wanted.minX) <= max(20,new.width-wanted.width+2) && abs(new.minY-wanted.minY) <= max(20,new.height-wanted.height+2) ? nil : "이 창은 옮길 수 없습니다"
+        return abs(new.minX-wanted.minX) <= max(20,new.width-wanted.width+2) && abs(new.minY-wanted.minY) <= max(20,new.height-wanted.height+2) ? nil : t("이 창은 옮길 수 없습니다","This window cannot be moved")
     }
     /// The size is set again at the new place, since macOS may have cut it to fit the old one.
     private static func put(_ node: AXUIElement, _ frame: CGRect) -> Bool {
@@ -352,19 +352,19 @@ enum Snap: String, CaseIterable {
     case left, right, top, bottom, full, middle, next
     private var words: (String,String,[String]) {
         switch self {
-        case .left: return ("왼쪽 절반으로","rectangle.lefthalf.filled",["왼쪽으로 창 옮기기","Left Half"])
-        case .right: return ("오른쪽 절반으로","rectangle.righthalf.filled",["오른쪽으로 창 옮기기","Right Half"])
-        case .top: return ("위쪽 절반으로","rectangle.tophalf.filled",["위로 창 옮기기","Top Half"])
-        case .bottom: return ("아래쪽 절반으로","rectangle.bottomhalf.filled",["아래로 창 옮기기","Bottom Half"])
-        case .full: return ("화면에 꽉 차게","rectangle.fill",["최대화","크게 창 키우기","Maximize"])
-        case .middle: return ("화면 가운데로","rectangle.center.inset.filled",["가운데로 창 옮기기","Center"])
-        case .next: return ("다음 모니터로","display.2",["다른 모니터로 창 옮기기","Next Display"])
+        case .left: return (t("왼쪽 절반으로","Left Half"),"rectangle.lefthalf.filled",["왼쪽 절반으로","왼쪽으로 창 옮기기","Left Half"])
+        case .right: return (t("오른쪽 절반으로","Right Half"),"rectangle.righthalf.filled",["오른쪽 절반으로","오른쪽으로 창 옮기기","Right Half"])
+        case .top: return (t("위쪽 절반으로","Top Half"),"rectangle.tophalf.filled",["위쪽 절반으로","위로 창 옮기기","Top Half"])
+        case .bottom: return (t("아래쪽 절반으로","Bottom Half"),"rectangle.bottomhalf.filled",["아래쪽 절반으로","아래로 창 옮기기","Bottom Half"])
+        case .full: return (t("화면에 꽉 차게","Fill Screen"),"rectangle.fill",["화면에 꽉 차게","최대화","크게 창 키우기","Maximize"])
+        case .middle: return (t("화면 가운데로","Center on Screen"),"rectangle.center.inset.filled",["화면 가운데로","가운데로 창 옮기기","Center"])
+        case .next: return (t("다음 모니터로","Next Display"),"display.2",["다음 모니터로","다른 모니터로 창 옮기기","Next Display"])
         }
     }
     var symbol: String { words.1 }
     var entry: Entry {
         let (name,symbol,others) = words
-        return Entry(id:"snap:"+rawValue,kind:.command,title:name,detail:"쓰던 창 옮기기",icon:.symbol(symbol),action:.snap(self),fields:([name] + others).map(Field.init))
+        return Entry(id:"snap:"+rawValue,kind:.command,title:name,detail:t("쓰던 창 옮기기","Moves the window in use"),icon:.symbol(symbol),action:.snap(self),fields:([name] + others.filter { $0 != name }).map(Field.init))
     }
     /// Where the window goes, on the display it lies on for the most part. Nil when there is no other display.
     func frame(_ window: CGRect, _ displays: [CGRect]) -> CGRect? {

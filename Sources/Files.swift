@@ -7,11 +7,9 @@ enum Files {
     static let least = 2
     /// The search in Spotlight's own words, or nil when there is too little to look for.
     static func predicate(_ text: String) -> String? {
+        if let inside = inside(text) { return contents(inside) }
         let words = text.precomposedStringWithCanonicalMapping.split(whereSeparator:\.isWhitespace).map(String.init)
         guard !words.isEmpty, words.count <= 6, text.count <= 200, Search.normalize(text).count >= least else { return nil }
-        func quoted(_ word: String) -> String {
-            word.replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\"",with:"\\\"").replacingOccurrences(of:"*",with:"\\*")
-        }
         return words.map { word -> String in
             var forms = [word]
             // The same keys with the other input source on, as for apps.
@@ -20,12 +18,30 @@ enum Files {
             return "(" + forms.map { "kMDItemFSName == \"*\(quoted($0))*\"cd" }.joined(separator:" || ") + ")"
         }.joined(separator:" && ")
     }
+    private static func quoted(_ word: String) -> String {
+        word.replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\"",with:"\\\"").replacingOccurrences(of:"*",with:"\\*")
+    }
+    /// 내용 계약금: what to look for inside of files, or nil when names are meant.
+    static func inside(_ text: String) -> String? {
+        let words = text.precomposedStringWithCanonicalMapping.split(maxSplits:1,whereSeparator:\.isWhitespace)
+        guard words.count == 2, ["내용","sodyd","inside"].contains(words[0].lowercased()) else { return nil }
+        let rest = words[1].trimmingCharacters(in:.whitespaces)
+        return Search.normalize(rest).count >= least ? rest : nil
+    }
+    /// Every word begins somewhere in the text. Spotlight knows words, not letters in the middle of one.
+    private static func contents(_ text: String) -> String? {
+        let words = text.split(whereSeparator:\.isWhitespace).map(String.init)
+        guard !words.isEmpty, words.count <= 6, text.count <= 200 else { return nil }
+        return words.map { "kMDItemTextContent == \"\(quoted($0))*\"cdw" }.joined(separator:" && ")
+    }
     /// Apps come from the catalog, and what lies in hidden folders or in the Library was not put there by hand. iCloud Drive lives in the Library.
-    static func keeps(_ path: String, home: String) -> Bool {
-        guard path.hasPrefix(home + "/") else { return false }
-        let inside = path.dropFirst(home.count)
+    /// With `drives` other disks count too, but nothing else outside the home folder.
+    static func keeps(_ path: String, home: String, drives: Bool = false) -> Bool {
+        let own = path.hasPrefix(home + "/")
+        guard own || drives && path.hasPrefix("/Volumes/") else { return false }
+        let inside = own ? path.dropFirst(home.count) : path.dropFirst("/Volumes".count)
         if inside.hasSuffix(".app") || inside.contains(".app/") || inside.contains("/.") || inside.contains("/node_modules/") { return false }
-        return !inside.hasPrefix("/Library/") || inside.hasPrefix("/Library/Mobile Documents/")
+        return !own || !inside.hasPrefix("/Library/") || inside.hasPrefix("/Library/Mobile Documents/")
     }
     /// The folder as it is read aloud: ~/문서 for the home folder, iCloud Drive for its place in the Library.
     static func place(_ path: String, home: String) -> String {
@@ -40,9 +56,9 @@ enum Files {
                      fields:(name == file ? [name] : [name,file]).map(Field.init))
     }
     /// The best first: a name that fits well, then what was opened lately. Spotlight hands over the first it finds, in no order.
-    static func find(_ text: String, most: Int = 8, among limit: Int = 300, now: Date = Date()) -> [Entry] {
+    static func find(_ text: String, drives: Bool = false, most: Int = 8, among limit: Int = 300, now: Date = Date()) -> [Entry] {
         guard let predicate = predicate(text), let search = MDQueryCreate(kCFAllocatorDefault,predicate as CFString,nil,nil) else { return [] }
-        MDQuerySetSearchScope(search,[kMDQueryScopeHome] as CFArray,0)
+        MDQuerySetSearchScope(search,(drives ? [kMDQueryScopeHome,"/Volumes" as CFString] : [kMDQueryScopeHome]) as CFArray,0)
         MDQuerySetMaxCount(search,limit)
         guard MDQueryExecute(search,CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
         let home = NSHomeDirectory(), query = Query(text)
@@ -50,7 +66,7 @@ enum Files {
         for index in 0..<MDQueryGetResultCount(search) {
             guard let raw = MDQueryGetResultAtIndex(search,index) else { continue }
             let item = Unmanaged<MDItem>.fromOpaque(raw).takeUnretainedValue()
-            guard let path = MDItemCopyAttribute(item,kMDItemPath) as? String, keeps(path,home:home) else { continue }
+            guard let path = MDItemCopyAttribute(item,kMDItemPath) as? String, keeps(path,home:home,drives:drives) else { continue }
             let entry = entry(path,name:MDItemCopyAttribute(item,kMDItemDisplayName) as? String ?? (path as NSString).lastPathComponent,home:home)
             let used = (MDItemCopyAttribute(item,kMDItemLastUsedDate) ?? MDItemCopyAttribute(item,kMDItemContentModificationDate)) as? Date
             let fresh = used.map { 20*pow(0.5,max(0,now.timeIntervalSince($0))/(30*86400)) } ?? 0
@@ -65,13 +81,16 @@ final class FileSearch {
     private let queue = DispatchQueue(label:"DachsRun.files",qos:.userInitiated)
     private let lock = NSLock()
     private var latest = 0
+    /// Whether other disks are looked through as well.
+    var drives = false
     private func current(_ ticket: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return latest == ticket }
     /// Answers on the main thread, and only for what was asked last.
     func find(_ text: String, after pause: Double = 0.12, _ done: @escaping ([Entry]) -> Void) {
         lock.lock(); latest += 1; let ticket = latest; lock.unlock()
+        let drives = drives
         queue.asyncAfter(deadline:.now()+pause) { [weak self] in
             guard let self, self.current(ticket) else { return }
-            let found = Files.find(text)
+            let found = Files.find(text,drives:drives)
             DispatchQueue.main.async { if self.current(ticket) { done(found) } }
         }
     }

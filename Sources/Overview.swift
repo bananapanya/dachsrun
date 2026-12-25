@@ -5,7 +5,7 @@ import SwiftUI
 /// How the open windows are shown.
 enum Showing: String, Codable, CaseIterable {
     case list, previews
-    var name: String { self == .list ? "목록" : "미리보기" }
+    var name: String { self == .list ? t("목록","List") : t("미리보기","Previews") }
     var symbol: String { self == .list ? "list.bullet" : "rectangle.grid.2x2" }
 }
 
@@ -115,6 +115,8 @@ final class OverviewModel: ObservableObject {
     private var size = CGSize.zero
     var close: () -> Void = {}
     var focus: (Win) -> Void = { _ in }
+    /// Speaks the window that is chosen now.
+    var say: (String) -> Void = { _ in }
     /// False when the window could not be moved.
     var move: (Win,Desk) -> Bool = { _,_ in false }
     /// To or from a desktop that is not shown. This has to leave the screen while it happens.
@@ -161,13 +163,13 @@ final class OverviewModel: ObservableObject {
     }
     func send(_ window: Win, to desk: Desk) {
         guard desk.id != window.desk, let from = desks.first(where:{ $0.id == window.desk }) else { return }
-        guard window.state == .shown else { note = "최소화하거나 가린 창은 연 다음에 옮길 수 있습니다"; return }
-        guard control else { note = "창을 옮기려면 아래에서 권한을 허용하세요"; return }
-        guard !desk.full, !from.full else { note = "전체 화면은 옮길 수 없습니다"; return }
+        guard window.state == .shown else { note = t("최소화하거나 가린 창은 연 다음에 옮길 수 있습니다","Minimized and hidden windows can be moved once they are open"); return }
+        guard control else { note = t("창을 옮기려면 아래에서 권한을 허용하세요","To move windows, allow it below"); return }
+        guard !desk.full, !from.full else { note = t("전체 화면은 옮길 수 없습니다","Full screen windows cannot be moved"); return }
         guard desk.shown, from.shown else { carry(window,desk); return }
-        guard move(window,desk) else { note = "‘\(window.name)’ 창을 옮기지 못했습니다"; return }
+        guard move(window,desk) else { note = t("‘\(window.name)’ 창을 옮기지 못했습니다","The window “\(window.name)” could not be moved"); return }
         let place = desk.title(displays)
-        note = "‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다"
+        note = t("‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다","Moved “\(window.name)” to \(place)")
         if let place = all.firstIndex(where:{ $0.id == window.id }) { all[place].desk = desk.id }
         arrange()
         selected = window.id
@@ -179,8 +181,8 @@ final class OverviewModel: ObservableObject {
         guard let window = chosen, let place = desks.firstIndex(where:{ $0.id == window.desk }) else { return }
         let others = step > 0 ? Array(desks[(place+1)...]) : desks[..<place].reversed()
         if let desk = others.first(where:{ takes($0,window) }) { send(window,to:desk) }
-        else if window.state != .shown { note = "최소화하거나 가린 창은 연 다음에 옮길 수 있습니다" }
-        else if desks[place].full { note = "전체 화면은 옮길 수 없습니다" }
+        else if window.state != .shown { note = t("최소화하거나 가린 창은 연 다음에 옮길 수 있습니다","Minimized and hidden windows can be moved once they are open") }
+        else if desks[place].full { note = t("전체 화면은 옮길 수 없습니다","Full screen windows cannot be moved") }
     }
     func drag(_ window: Win, _ offset: CGSize, _ point: CGPoint) {
         if dragged != window.id { dragged = window.id; selected = window.id }
@@ -198,6 +200,8 @@ final class OverviewModel: ObservableObject {
         if held == .command, code == kVK_LeftArrow || code == kVK_RightArrow { if !repeated { send(code == kVK_LeftArrow ? -1 : 1) }; return true }
         if held == .command, code == kVK_ANSI_1 || code == kVK_ANSI_2 { turn(code == kVK_ANSI_1 ? .list : .previews); return true }
         guard !composing, held.isEmpty || (code == kVK_Tab && held == .shift) else { return false }
+        let before = selected
+        defer { if selected != before, let window = chosen { say([window.name,window.name == window.app ? "" : window.app,window.note].filter { !$0.isEmpty }.joined(separator:", ")) } }
         func step(_ dx: CGFloat, _ dy: CGFloat) { if let id = selected, let next = spread.next(from:id,dx,dy) { selected = next } }
         switch code {
         // Beside a list there is nothing, so these move in the text.
@@ -227,7 +231,7 @@ struct OverviewView: View {
         VStack(spacing:0) {
             HStack(spacing:10) {
                 Image(systemName:"magnifyingglass").font(.system(size:15,weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"열린 창 찾기",label:"열린 창 찾기",size:17,focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:t("열린 창 찾기","Find an open window"),label:t("열린 창 찾기","Find an open window"),size:17,focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
                 ClearButton(shown:!model.text.isEmpty,size:13) { model.search("") }
                 HStack(spacing:2) { ForEach(Array(Showing.allCases.enumerated()),id:\.element) { index,one in choice(one,"⌘\(index+1)") } }
@@ -237,11 +241,11 @@ struct OverviewView: View {
             if listed { list } else { previews }
             Rule()
             HStack(spacing:14) {
-                if model.note.isEmpty { hint(listed ? "↑ ↓" : "← ↑ ↓ →","고르기"); hint("↩","이동"); if model.desks.filter({ !$0.full }).count > 1 { hint("⌘← ⌘→","다른 데스크탑으로 보내기") } }
+                if model.note.isEmpty { hint(listed ? "↑ ↓" : "← ↑ ↓ →",t("고르기","Choose")); hint("↩",t("이동","Go")); if model.desks.filter({ !$0.full }).count > 1 { hint("⌘← ⌘→",t("다른 데스크탑으로 보내기","Send to Another Desktop")) } }
                 else { Text(model.note).font(Theme.font(12)).lineLimit(1).truncationMode(.middle) }
                 Spacer(minLength:0)
-                if !model.control { Button("창 옮기기 허용…") { model.close(); Reach.askControl() }.controlSize(.small).fixedSize() }
-                if !model.seeing { Button(listed ? "창 제목 허용…" : "창 미리보기 허용…") { model.close(); _ = CGRequestScreenCaptureAccess() }.controlSize(.small).fixedSize() }
+                if !model.control { Button(t("창 옮기기 허용…","Allow Moving…")) { model.close(); Reach.askControl() }.controlSize(.small).fixedSize() }
+                if !model.seeing { Button(listed ? t("창 제목 허용…","Allow Titles…") : t("창 미리보기 허용…","Allow Previews…")) { model.close(); _ = CGRequestScreenCaptureAccess() }.controlSize(.small).fixedSize() }
             }.padding(.horizontal,18).frame(height:Self.foot)
         }
         .sheet()
@@ -317,12 +321,12 @@ struct OverviewView: View {
     private func heading(_ desk: Desk, _ count: Int) -> some View {
         HStack(spacing:6) {
             Text(desk.title(model.displays)).font(Theme.font(12,.semibold)).foregroundStyle(desk.shown ? Color.text : .muted)
-            if desk.shown { Circle().fill(Color.accent).frame(width:6,height:6).help("지금 보이는 데스크탑").accessibilityLabel("지금 보이는 데스크탑") }
+            if desk.shown { Circle().fill(Color.accent).frame(width:6,height:6).help(t("지금 보이는 데스크탑","The desktop on show")).accessibilityLabel(t("지금 보이는 데스크탑","The desktop on show")) }
             Spacer(minLength:0)
-            if count > 0 { Text("\(count)").font(Theme.font(11)).monospacedDigit().foregroundStyle(Color.muted).accessibilityLabel("창 \(count)개") }
+            if count > 0 { Text("\(count)").font(Theme.font(11)).monospacedDigit().foregroundStyle(Color.muted).accessibilityLabel(t("창 \(count)개","\(count) \(count == 1 ? "window" : "windows")")) }
         }.lineLimit(1)
     }
-    private var nothing: some View { Text(model.text.isEmpty ? "열린 창이 없습니다" : "맞는 창이 없습니다").font(Theme.font(12)).foregroundStyle(Color.muted) }
+    private var nothing: some View { Text(model.text.isEmpty ? t("열린 창이 없습니다","No open windows") : t("맞는 창이 없습니다","No window matches")).font(Theme.font(12)).foregroundStyle(Color.muted) }
     private func hint(_ key: String, _ text: String) -> some View { Hint(key:key,text:text) }
 }
 

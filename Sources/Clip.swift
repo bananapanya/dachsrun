@@ -11,10 +11,10 @@ enum ClipKind: String, Codable {
     case text, link, image, file
     var name: String {
         switch self {
-        case .text: return "글"
-        case .link: return "링크"
-        case .image: return "이미지"
-        case .file: return "파일"
+        case .text: return t("글","Text")
+        case .link: return t("링크","Link")
+        case .image: return t("이미지","Image")
+        case .file: return t("파일","File")
         }
     }
     var symbol: String {
@@ -49,8 +49,8 @@ struct Clip: Codable, Identifiable, Equatable {
         case .text, .link: return text
         case .file: return fileNames.joined(separator:", ")
         case .image:
-            guard let width, let height else { return "이미지" }
-            return "이미지 \(width) × \(height)"
+            guard let width, let height else { return t("이미지","Image") }
+            return t("이미지 \(width) × \(height)","Image \(width) × \(height)")
         }
     }
     /// One short line, for the list.
@@ -60,12 +60,12 @@ struct Clip: Codable, Identifiable, Equatable {
         switch kind {
         case .text, .link:
             let lines = text.utf8.reduce(1) { $1 == 10 ? $0+1 : $0 }
-            return "\(text.count.formatted())자" + (lines > 1 ? " · \(lines.formatted())줄" : "")
+            return t("\(text.count.formatted())자","\(text.count.formatted()) characters") + (lines > 1 ? t(" · \(lines.formatted())줄"," · \(lines.formatted()) lines") : "")
         case .image:
             let weight = Int64(bytes).formatted(.byteCount(style:.file))
             guard let width, let height else { return weight }
             return "\(width) × \(height) · \(weight)"
-        case .file: return "파일 \(files.count)개"
+        case .file: return t("파일 \(files.count)개","\(files.count) \(files.count == 1 ? "file" : "files")")
         }
     }
     /// The texts a search reads: the content, and the app it came from. Long texts are read at their start.
@@ -273,7 +273,7 @@ final class ClipWatcher {
         case .nothing: return
         case .tooLarge: refused()
         case .found(var captured):
-            if board.types?.contains(Board.remote) == true { captured.clip.app = "다른 기기" }
+            if board.types?.contains(Board.remote) == true { captured.clip.app = t("다른 기기","Another device") }
             else if let source, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier:source) {
                 captured.clip.bundle = source
                 captured.clip.app = FileManager.default.displayName(atPath:url.path).replacingOccurrences(of:".app",with:"")
@@ -310,7 +310,7 @@ enum VaultKey {
     static func make(_ service: String) throws -> SymmetricKey {
         let key = SymmetricKey(size:.bits256)
         var item = query(service)
-        item[kSecAttrLabel] = "DachsRun 클립보드 기록 암호화 키"
+        item[kSecAttrLabel] = t("DachsRun 클립보드 기록 암호화 키","DachsRun clipboard history encryption key")
         item[kSecValueData] = key.withUnsafeBytes { Data($0) }
         let status = SecItemAdd(item as CFDictionary,nil)
         guard status == errSecSuccess else { throw Failure.keychain(status) }
@@ -522,6 +522,6 @@ enum Paster {
     /// What the permission to press keys in other apps is called on this macOS.
     static let permission: String = {
         let system = ProcessInfo.processInfo.operatingSystemVersion
-        return (system.majorVersion,system.minorVersion) >= (27,3) ? "시스템 및 앱 보호 기능 오버라이드" : system.majorVersion >= 27 ? "기기 제어 및 데이터 접근" : "손쉬운 사용"
+        return (system.majorVersion,system.minorVersion) >= (27,3) ? t("시스템 및 앱 보호 기능 오버라이드","System & App Protection Override") : system.majorVersion >= 27 ? t("기기 제어 및 데이터 접근","Device Control and Data Access") : t("손쉬운 사용","Accessibility")
     }()
 }

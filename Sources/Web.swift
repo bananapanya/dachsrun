@@ -75,14 +75,14 @@ enum Assistant: String, Codable, CaseIterable {
         }
     }
     func entry(_ text: String) -> Entry {
-        Entry(id:"ask:"+rawValue,kind:.ask,title:"‘\(text)’ 물어보기",detail:name,icon:.symbol("sparkles"),action:.ask(self,text))
+        Entry(id:"ask:"+rawValue,kind:.ask,title:t("‘\(text)’ 물어보기","Ask “\(text)”"),detail:name,icon:.symbol("sparkles"),action:.ask(self,text))
     }
 }
 
 /// Whether a question goes to the app first, or to the web.
 enum Via: String, Codable, CaseIterable {
     case app, web
-    var name: String { self == .app ? "앱이 있으면 앱으로" : "항상 웹으로" }
+    var name: String { self == .app ? t("앱이 있으면 앱으로","The app, if there is one") : t("항상 웹으로","Always the web") }
 }
 
 /// What is installed here to open addresses and questions with.
@@ -100,7 +100,7 @@ struct Outside: Equatable {
     }
     /// The browser an address goes to: the chosen one while it is installed, or the one macOS uses.
     func browser(_ prefs: Preferences) -> String { browsers.contains { $0.id == prefs.browser } ? prefs.browser : usual }
-    func name(_ id: String) -> String { browsers.first { $0.id == id }?.name ?? "기본 브라우저" }
+    func name(_ id: String) -> String { browsers.first { $0.id == id }?.name ?? t("기본 브라우저","Default Browser") }
     /// Whether that browser can be told to open a private window.
     func hides(_ prefs: Preferences) -> Bool { Browsers.flags[browser(prefs)] != nil }
 
@@ -128,7 +128,7 @@ struct Outside: Equatable {
         let id = browser(prefs)
         guard secret else { return Errand(url:url,app:id == prefs.browser ? id : "") }
         // Never in an ordinary window instead: that would leave what was to stay out of the history in it.
-        guard let flag = Browsers.flags[id] else { return Errand(problem:"\(name(id))에서는 시크릿 창을 바로 열 수 없습니다. 설정 › \(Pane.web.name)에서 다른 브라우저를 고르세요.") }
+        guard let flag = Browsers.flags[id] else { return Errand(problem:t("\(name(id))에서는 시크릿 창을 바로 열 수 없습니다. 설정 › \(Pane.web.name)에서 다른 브라우저를 고르세요.","\(name(id)) cannot open a private window directly. Choose another browser in Settings › \(Pane.web.name).")) }
         return Errand(url:url,app:id,flag:flag)
     }
 }

@@ -13,7 +13,7 @@ struct Tab: Equatable {
     var current = false
 
     func entry(_ index: Int) -> Entry {
-        Entry(id:"tab:\(index)",kind:.tab,title:title,detail:browser + (current ? " · 보는 중" : " · 탭"),icon:.file(path),action:.tab(self),fields:[Field(title)])
+        Entry(id:"tab:\(index)",kind:.tab,title:title,detail:browser + (current ? t(" · 보는 중"," · on show") : t(" · 탭"," · tab")),icon:.file(path),action:.tab(self),fields:[Field(title)])
     }
     /// Shows the tab and brings its window forward. False when the tab is gone.
     func show() -> Bool {
@@ -147,7 +147,7 @@ struct OpenApp: Equatable {
     var entry: Entry? {
         guard let url, url.pathExtension == "app" else { return nil }
         let file = url.deletingPathExtension().lastPathComponent
-        return .app(name.isEmpty ? file : name,[file] + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:url)
+        return .app(name.isEmpty ? file : name,[file] + Catalog.names(bundle,[file]),bundle:bundle,url:url)
     }
 }
 

@@ -1,13 +1,14 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 /// Made-up habits for the pictures and the checks. The real settings are not read.
 enum Demo {
     static func app(_ name: String, _ bundle: String, _ path: String, _ others: [String] = []) -> Entry {
-        .app(name,others + (Catalog.spoken[bundle] ?? []),bundle:bundle,url:URL(fileURLWithPath:path))
+        .app(name,others + Catalog.names(bundle,[name] + others),bundle:bundle,url:URL(fileURLWithPath:path))
     }
     static func catalog() -> [Entry] {
-        Catalog.commands + Catalog.snaps + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
+        Catalog.commands + Catalog.controls + Catalog.snaps + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
          app("계산기","com.apple.calculator","/System/Applications/Calculator.app",["Calculator"]),app("캘린더","com.apple.iCal","/System/Applications/Calendar.app",["Calendar"]),
          app("Google Chrome","com.google.Chrome","/Applications/Google Chrome.app",["Chrome"]),app("시스템 설정","com.apple.systempreferences","/System/Applications/System Settings.app",["System Settings"]),
          app("Visual Studio Code","com.microsoft.VSCode","/Applications/Visual Studio Code.app",["Code"]),app("DachsDeck","com.bananapanya.dachsdeck","/Applications/DachsDeck.app"),
@@ -20,6 +21,7 @@ enum Demo {
         override func object(forKey key: String) -> Any? { kept[key] }
         override func data(forKey key: String) -> Data? { kept[key] as? Data }
         override func bool(forKey key: String) -> Bool { kept[key] as? Bool ?? false }
+        override func string(forKey key: String) -> String? { kept[key] as? String }
         override func set(_ value: Any?, forKey key: String) { kept[key] = value }
         override func set(_ value: Bool, forKey key: String) { kept[key] = value }
         override func removeObject(forKey key: String) { kept[key] = nil }
@@ -127,7 +129,9 @@ enum Demo {
         if let color = argument("--color"), NSColor(code:color) != nil { model.prefs.custom = color; model.prefs.tint = .custom }
         Theme.use(model.prefs)
         let panel = RunPanel(model,interactive:false)
-        let settings = NSWindow(contentRect:CGRect(origin:.zero,size:SettingsView.size),styleMask:[.borderless],backing:.buffered,defer:false)
+        // The whole page instead of the part that fits.
+        let tall = argument("--tall").flatMap(Double.init).map { CGFloat($0) } ?? SettingsView.size.height
+        let settings = NSWindow(contentRect:CGRect(origin:.zero,size:CGSize(width:SettingsView.size.width,height:tall)),styleMask:[.borderless],backing:.buffered,defer:false)
         settings.isReleasedWhenClosed = false
         // Glass is made by the window server, so it is only seen on the screen. This covers a part of it with colours for a moment and takes a picture of that part.
         if CommandLine.arguments.contains("--glass"), let area = NSScreen.main?.visibleFrame {
@@ -162,7 +166,7 @@ enum Demo {
         }
         let clips = clips(), board = ClipPanel(clips,interactive:false)
         clips.access = true
-        settings.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips))
+        settings.contentView = NSHostingView(rootView:SettingsView(height:tall,model:model,updater:model.updater,clips:clips))
         for window in [panel,settings,board] { window.setFrameOrigin(CGPoint(x:-30000,y:-30000)); window.orderBack(nil) }
         let only = argument("--only")?.split(separator:",").map(String.init)
         func save(_ name: String, _ window: NSWindow) {
@@ -191,6 +195,9 @@ enum Demo {
         search("산책","Tabs"); search("크롬","TabsAndApp")
         model.prefs.spots = [Spot.samples[0],Spot(names:"업무 보드, 지라",address:"https://jira.example.com/board"),Spot(names:"블로그",address:"블로그 주소")]
         model.prefs.nicks = [Nick(id:"app:com.google.Chrome",title:"Google Chrome",names:"업무용, 회사"),Nick(id:"app:gone",title:"지운 앱",names:"옛날")]
+        model.prefs.snips = [Snip(id:"account",names:"계좌, 통장",text:"닥스은행 123-456-789\n예금주 닥스"),Snip(id:"empty",names:"회신",text:"")]
+        model.prefs.hots = [Hot(id:"snap:left",title:"왼쪽 절반으로",key:Shortcut(code:kVK_LeftArrow,flags:controlKey | optionKey)),Hot(id:"app:gone",title:"지운 앱")]
+        search("계좌","Snippet"); search("이모지 하트","Emoji"); search("볼륨 30","Volume")
         search("지도 강남역","Place"); search("업무","Names")
         model.readTabs = { _ in }; model.readOpen = { [] }; model.show()
         model.pane = .own; save("SettingsOwn",settings); model.pane = .general
@@ -203,6 +210,11 @@ enum Demo {
         panel.fit(model.menu?.count ?? 0,menu:true); save("Acts",panel)
         model.search("")
         save("Settings",settings)
+        let guide = NSWindow(contentRect:CGRect(origin:.zero,size:WelcomeView.size),styleMask:[.borderless],backing:.buffered,defer:false)
+        guide.isReleasedWhenClosed = false
+        guide.contentView = NSHostingView(rootView:WelcomeView(model:model).background(Color(nsColor:.windowBackgroundColor)))
+        guide.setFrameOrigin(CGPoint(x:-30000,y:-30000)); guide.orderBack(nil)
+        save("Welcome",guide)
         model.pane = .look; save("SettingsLook",settings)
         model.pane = .web; save("SettingsWeb",settings)
         model.pane = .keys; save("SettingsKeys",settings)

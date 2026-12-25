@@ -11,6 +11,8 @@ app="$scratch/DachsRun.app"
 icons="$scratch/DachsRun.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 cp Info.plist "$app/Contents/Info.plist"
+# The two languages of the app. Their folders are also what macOS chooses between.
+cp -R Resources/ "$app/Contents/Resources/"
 xcrun swift Scripts/MakeIcon.swift Assets/DachsRun.png "$icons"
 iconutil -c icns "$icons" -o "$app/Contents/Resources/DachsRun.icns"
 binaries=()

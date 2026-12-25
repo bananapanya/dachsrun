@@ -12,7 +12,11 @@ enum Units {
         /// What the amount is turned into when no other unit is named.
         let to: String?
         let names: [String]
+        /// As it is written behind an amount.
+        var label: String { Tongue.english ? Units.english[show] ?? show : show }
+        var other: String? { Tongue.english && show == "㎡" ? "ft²" : to }
     }
+    private static let english = ["근":"geun","돈":"don","평":"pyeong","초":"sec","분":"min","시간":"h","일":"days","주":"weeks"]
     private static func unit(_ show: String, _ kind: Kind, _ size: String, _ to: String?, _ names: [String], shift: String = "0") -> Unit {
         Unit(show:show,kind:kind,size:Decimal(string:size)!,shift:Decimal(string:shift)!,to:to,names:names)
     }
@@ -73,7 +77,7 @@ enum Units {
         guard let amount = Calc.value(head) ?? plain(head), let (from,typed) = unit(words.removeFirst()) else { return nil }
         guard let last = words.popLast() else {
             // A single letter is too little to go by: 4k is a screen and 5g a network.
-            guard typed.count > 1 || typed.unicodeScalars.allSatisfy({ $0.value > 127 }), let other = from.to.flatMap({ shown[$0] }) else { return nil }
+            guard typed.count > 1 || typed.unicodeScalars.allSatisfy({ $0.value > 127 }), let other = from.other.flatMap({ shown[$0] }) else { return nil }
             return (amount,from,other)
         }
         guard let (to,_) = unit(last), to.kind == from.kind, to.show != from.show, words.allSatisfy(joins.contains) else { return nil }
@@ -86,7 +90,7 @@ enum Units {
     static func entry(_ text: String) -> Entry? {
         guard let (amount,from,to) = read(text) else { return nil }
         let value = round(convert(amount,from,to))
-        return Entry(id:"sum",kind:.sum,title:Calc.show(value) + " " + to.show,detail:Calc.show(amount) + " " + from.show,
+        return Entry(id:"sum",kind:.sum,title:Calc.show(value) + " " + to.label,detail:Calc.show(amount) + " " + from.label,
                      icon:.symbol("arrow.left.arrow.right"),action:.copy(Calc.show(value,grouped:false)))
     }
 }

@@ -3,28 +3,33 @@ import Carbon.HIToolbox
 
 /// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
 enum Act: String, CaseIterable {
-    case open, fold, reveal, look, copy, path, secret, other, left, right, full, shut, quit, nick, menu, settings
+    case open, fold, reveal, look, copy, path, with, rename, move, trash, secret, other, left, right, full, shut, quit, nick, hot, menu, settings
     /// ↩ opens, and → and ← unfold and fold.
     static let editable = allCases.filter { ![.open,.fold].contains($0) }
 
     var name: String {
         switch self {
-        case .open: return "열기"
-        case .fold: return "창 펼치기"
-        case .reveal: return "Finder에서 보기"
-        case .look: return "훑어보기"
-        case .copy: return "복사"
-        case .path: return "경로 복사"
-        case .secret: return "시크릿 창에서 열기"
-        case .other: return "앱과 웹 바꿔 열기"
-        case .left: return "왼쪽 절반에 놓기"
-        case .right: return "오른쪽 절반에 놓기"
-        case .full: return "화면에 꽉 차게 놓기"
-        case .shut: return "창 닫기"
-        case .quit: return "앱 종료"
-        case .nick: return "별명 짓기"
-        case .menu: return "동작 메뉴"
-        case .settings: return "설정"
+        case .open: return t("열기","Open")
+        case .fold: return t("창 펼치기","Show Windows")
+        case .reveal: return t("Finder에서 보기","Show in Finder")
+        case .look: return t("훑어보기","Quick Look")
+        case .copy: return t("복사","Copy")
+        case .path: return t("경로 복사","Copy Path")
+        case .with: return t("다른 앱으로 열기…","Open With…")
+        case .rename: return t("이름 바꾸기…","Rename…")
+        case .move: return t("폴더로 옮기기…","Move to Folder…")
+        case .trash: return t("휴지통에 넣기","Move to Trash")
+        case .secret: return t("시크릿 창에서 열기","Open in a Private Window")
+        case .other: return t("앱과 웹 바꿔 열기","Switch Between App and Web")
+        case .left: return t("왼쪽 절반에 놓기","Place on the Left Half")
+        case .right: return t("오른쪽 절반에 놓기","Place on the Right Half")
+        case .full: return t("화면에 꽉 차게 놓기","Fill the Screen")
+        case .shut: return t("창 닫기","Close Window")
+        case .quit: return t("앱 종료","Quit App")
+        case .nick: return t("별명 짓기","Add Alias")
+        case .hot: return t("전역 단축키 정하기","Set a Global Hotkey")
+        case .menu: return t("동작 메뉴","Actions Menu")
+        case .settings: return t("설정","Settings")
         }
     }
     var symbol: String {
@@ -35,6 +40,10 @@ enum Act: String, CaseIterable {
         case .look: return "eye"
         case .copy: return "doc.on.doc"
         case .path: return "link"
+        case .with: return "arrow.up.forward.app"
+        case .rename: return "pencil"
+        case .move: return "folder.badge.plus"
+        case .trash: return "trash"
         case .secret: return "eye.slash"
         case .other: return "arrow.left.arrow.right"
         case .left: return Snap.left.symbol
@@ -43,6 +52,7 @@ enum Act: String, CaseIterable {
         case .shut: return "xmark.square"
         case .quit: return "xmark.circle"
         case .nick: return "character.cursor.ibeam"
+        case .hot: return "command"
         case .menu: return "ellipsis.circle"
         case .settings: return "gearshape"
         }
@@ -60,7 +70,8 @@ enum Act: String, CaseIterable {
         // Next to ⇧⌘N, which opens such a window in the browsers themselves.
         case .secret: return Shortcut(code:kVK_Return,flags:cmdKey | shiftKey)
         case .other: return Shortcut(code:kVK_Return,flags:cmdKey | optionKey)
-        case .fold, .left, .right, .full, .shut, .quit, .nick: return .off
+        // Finder's ⌘⌫ for the Trash empties the search field here.
+        case .fold, .with, .rename, .move, .trash, .left, .right, .full, .shut, .quit, .nick, .hot: return .off
         case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
         case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
         }
@@ -78,19 +89,21 @@ extension Entry {
     /// What ↩ does, in a word.
     var verb: String {
         switch action {
-        case .copy: return "결과 복사"
-        case .power, .update, .leave, .snap: return "실행"
-        case .ask: return "묻기"
-        case .skin, .look: return "바꾸기"
-        case .tab: return "탭으로 이동"
-        case .window: return "창으로 이동"
-        default: return kind == .web ? "검색" : "열기"
+        case .copy: return t("결과 복사","Copy Result")
+        case .power, .update, .leave, .snap, .control, .script, .shortcut: return t("실행","Run")
+        case .volume: return t("바꾸기","Set")
+        case .paste: return t("붙여넣기","Paste")
+        case .ask: return t("묻기","Ask")
+        case .skin, .look: return t("바꾸기","Switch")
+        case .tab: return t("탭으로 이동","Go to Tab")
+        case .window: return t("창으로 이동","Go to Window")
+        default: return kind == .web ? t("검색","Search") : t("열기","Open")
         }
     }
     /// What ⌘C puts on the clipboard, when the row is no file.
     var text: String? {
         switch action {
-        case .copy(let text): return text
+        case .copy(let text), .paste(let text): return text
         case .open(let url): return kind == .link || kind == .spot ? url.absoluteString : nil
         default: return nil
         }
@@ -100,11 +113,12 @@ extension Entry {
         switch action {
         // Nothing but going there can be done with a window on a desktop that is not shown.
         case .window(let window): return [.open] + (window.away.isEmpty ? [.left,.right,.full,.shut] : [])
-        case .app: return [.open] + (folds ? [.fold] : []) + [.reveal,.copy,.path,.nick] + (running ? [.quit] : [])
-        case .file: return [.open,.reveal,.look,.copy,.path]
-        case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link || kind == .spot ? [.copy,.nick] : [])
+        case .app: return [.open] + (folds ? [.fold] : []) + [.reveal,.copy,.path,.nick,.hot] + (running ? [.quit] : [])
+        case .file: return [.open,.with,.reveal,.look,.copy,.path,.rename,.move,.trash]
+        case .open: return [.open] + (hides ? [.secret] : []) + (kind == .link || kind == .spot ? [.copy,.nick] : []) + (kind == .spot ? [.hot] : [])
+        case .paste: return [.open,.copy] + (kind == .snip ? [.nick,.hot] : [])
         case .ask: return [.open] + (both ? [.other] : []) + (hides ? [.secret] : [])
-        default: return [.open] + (nameable ? [.nick] : [])
+        default: return [.open] + (nameable ? [.nick,.hot] : [])
         }
     }
 }
@@ -118,15 +132,15 @@ extension Shortcut {
     /// Why this key should not act on the list, or nil when it may. The others are the keys already in use, with their names.
     func listRefusal(_ others: [(String,Shortcut)]) -> String? {
         if isOff { return nil }
-        if let same = others.first(where:{ $0.1 == self }) { return "‘\(same.0)’에 쓰는 키입니다. 다른 키를 고르세요." }
+        if let same = others.first(where:{ $0.1 == self }) { return t("‘\(same.0)’에 쓰는 키입니다. 다른 키를 고르세요.","“\(same.0)” uses this key. Choose another.") }
         if isFunction { return nil }
         // Without one of these the key would type a letter into the search.
-        if flags & (cmdKey | controlKey) == 0 { return "⌘나 ⌃와 함께 누르세요." }
-        if flags == cmdKey, Self.digits.contains(code) { return "⌘와 숫자는 번호로 열 때 씁니다." }
-        if flags == cmdKey && [kVK_ANSI_A,kVK_ANSI_V,kVK_ANSI_X,kVK_ANSI_Z].contains(code) || flags == cmdKey | shiftKey && code == kVK_ANSI_Z {
-            return "입력란에서 글을 고칠 때 쓰는 키입니다."
+        if flags & (cmdKey | controlKey) == 0 { return t("⌘나 ⌃와 함께 누르세요.","Press it together with ⌘ or ⌃.") }
+        if flags == cmdKey, Self.digits.contains(code) { return t("⌘와 숫자는 번호로 열 때 씁니다.","⌘ with a number opens the row with that number.") }
+        if flags == cmdKey && [kVK_ANSI_A,kVK_ANSI_V,kVK_ANSI_X,kVK_ANSI_Z,kVK_Delete].contains(code) || flags == cmdKey | shiftKey && code == kVK_ANSI_Z {
+            return t("입력란에서 글을 고칠 때 쓰는 키입니다.","This key edits text in the search field.")
         }
-        if flags == controlKey, [kVK_ANSI_N,kVK_ANSI_P].contains(code) { return "목록에서 고를 때 쓰는 키입니다." }
+        if flags == controlKey, [kVK_ANSI_N,kVK_ANSI_P].contains(code) { return t("목록에서 고를 때 쓰는 키입니다.","This key moves through the list.") }
         return nil
     }
 }

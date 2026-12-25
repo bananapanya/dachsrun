@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "Choosing “Toggle Bluetooth” turns Bluetooth on or off. DachsRun looks for no devices.";
+"NSAppleEventsUsageDescription" = "Choosing Restart, Shut Down or Log Out asks macOS for it. macOS shows its own dialog first.";

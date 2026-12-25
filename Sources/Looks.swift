@@ -19,14 +19,14 @@ struct Sample: View {
             VStack(alignment:.leading,spacing:0) {
                 HStack(spacing:4) {
                     Image(systemName:"magnifyingglass").font(.system(size:7,weight:.semibold)).foregroundStyle(color(\.muted))
-                    Text("닥스").font(.system(size:9,weight:.medium,design:skin.letters)).foregroundStyle(color(\.text))
+                    Text(t("닥스","Dachs")).font(.system(size:9,weight:.medium,design:skin.letters)).foregroundStyle(color(\.text))
                     Rectangle().fill(color(\.accent)).frame(width:1,height:9).offset(x:-2)
                 }.padding(.horizontal,7).frame(height:18)
                 Rectangle().fill(color(\.line)).frame(height:skin == .pixel ? 1.5 : 0.5)
                 VStack(spacing:1) {
                     HStack(spacing:4) {
                         row.fill(color(\.ink).opacity(0.35)).frame(width:8,height:8)
-                        Text("가나 Aa").font(.system(size:8,design:skin.letters)).foregroundStyle(color(\.ink))
+                        Text(t("가나 Aa","Bb Aa")).font(.system(size:8,design:skin.letters)).foregroundStyle(color(\.ink))
                         Spacer(minLength:0)
                     }.padding(.horizontal,4).frame(height:14)
                         .background(row.fill(LinearGradient(colors:[color(\.chosen),color(\.beyond)],startPoint:.leading,endPoint:.trailing)))
@@ -120,7 +120,7 @@ struct TintPicker: View {
             }
             // The colour itself is changed in the well beside it.
             dot(.custom,own.wrappedValue)
-            ColorPicker("직접 고른 강조 색",selection:own,supportsOpacity:false).labelsHidden().padding(.leading,6)
+            ColorPicker(t("직접 고른 강조 색","Accent color of your own"),selection:own,supportsOpacity:false).labelsHidden().padding(.leading,6)
         }.padding(.vertical,2)
     }
     private func dot(_ one: Tint, _ color: Color) -> some View {

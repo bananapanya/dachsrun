@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "‘Bluetooth 켜고 끄기’를 고르면 Bluetooth를 켜거나 끕니다. 주변 기기를 찾지 않습니다.";
+"NSAppleEventsUsageDescription" = "재시동, 시스템 종료, 로그아웃을 고르면 macOS에 요청합니다. macOS가 먼저 확인 창을 띄웁니다.";

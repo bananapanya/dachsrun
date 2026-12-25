@@ -63,8 +63,8 @@ struct Shortcut: Codable, Equatable {
     static func marks(_ flags: Int) -> String { held.filter { flags & $0.0 != 0 }.map(\.2).joined() }
     static func marks(_ pressed: NSEvent.ModifierFlags) -> String { held.filter { pressed.contains($0.1) }.map(\.2).joined() }
     var label: String {
-        guard !isOff else { return "끔" }
-        let key = Self.named[code] ?? Self.functions.firstIndex(of:code).map { "F\($0+1)" } ?? Keyboard.letter(code)?.uppercased() ?? "키 \(code)"
+        guard !isOff else { return t("끔","Off") }
+        let key = Self.named[code] ?? Self.functions.firstIndex(of:code).map { "F\($0+1)" } ?? Keyboard.letter(code)?.uppercased() ?? t("키 \(code)","Key \(code)")
         return Self.marks(flags) + key
     }
     /// Why this key should not open the list, or nil when it may.
@@ -73,8 +73,8 @@ struct Shortcut: Codable, Equatable {
         let strong = flags & (cmdKey | controlKey | optionKey)
         // ⇧ and ⌥ type letters. ⌥Space only types another space, which nobody misses.
         if strong == optionKey, code == kVK_Space { return nil }
-        if strong == 0 || strong == optionKey { return "⌘나 ⌃와 함께 누르세요." }
-        if flags == cmdKey { return "⌘와 키 하나는 앱마다 쓰는 단축키입니다. ⇧, ⌥, ⌃ 가운데 하나를 더하세요." }
+        if strong == 0 || strong == optionKey { return t("⌘나 ⌃와 함께 누르세요.","Press it together with ⌘ or ⌃.") }
+        if flags == cmdKey { return t("⌘와 키 하나는 앱마다 쓰는 단축키입니다. ⇧, ⌥, ⌃ 가운데 하나를 더하세요.","Apps use ⌘ with a single key themselves. Add ⇧, ⌥ or ⌃.") }
         return nil
     }
     /// macOS itself uses this key, for a screenshot or Spotlight for example, and gets it first.
@@ -131,7 +131,7 @@ final class KeyButton: NSButton {
     /// Why a key may not be used, or nil when it may. A key that opens the search from anywhere has other rules than one in the list.
     var rule: (Shortcut) -> String? = { $0.refusal }
     /// What the key does, for VoiceOver.
-    var name = "DachsRun 여는 단축키"
+    var name = t("DachsRun 여는 단축키","Hotkey that opens DachsRun")
     /// The old key must not open the list while a new one is being pressed.
     var waits: (Bool) -> Void = { _ in }
     private(set) var waiting = false {
@@ -159,7 +159,7 @@ final class KeyButton: NSButton {
     }
     @objc private func stop() { waiting = false }
     private func show(_ pressed: NSEvent.ModifierFlags = []) {
-        title = waiting ? (Shortcut.marks(pressed).isEmpty ? "키를 누르세요" : Shortcut.marks(pressed) + "…") : key.label
+        title = waiting ? (Shortcut.marks(pressed).isEmpty ? t("키를 누르세요","Press keys") : Shortcut.marks(pressed) + "…") : key.label
         setAccessibilityLabel(name + ", " + title)
     }
     // ⌘ keys come here before the menus see them.
@@ -190,12 +190,14 @@ struct KeyField: NSViewRepresentable {
     var refused: (String) -> Void = { _ in }
     var waits: (Bool) -> Void = { _ in }
     var rule: (Shortcut) -> String? = { $0.refusal }
-    var name = "DachsRun 여는 단축키"
+    var name = t("DachsRun 여는 단축키","Hotkey that opens DachsRun")
+    /// Waits for the keys as soon as it is there.
+    var begins = false
     func makeNSView(context: Context) -> KeyButton {
         let button = KeyButton(title:"",target:nil,action:#selector(KeyButton.toggle))
         button.target = button
         button.bezelStyle = .rounded
-        button.toolTip = "눌러서 바꾸기 · ⌫로 끄기 · esc로 취소"
+        button.toolTip = t("눌러서 바꾸기 · ⌫로 끄기 · esc로 취소","Click to change · ⌫ turns it off · esc cancels")
         button.key = key
         return button
     }
@@ -206,5 +208,6 @@ struct KeyField: NSViewRepresentable {
         button.rule = rule
         if button.name != name { button.name = name; button.key = key }
         if button.key != key { button.key = key }
+        if begins { DispatchQueue.main.async { if button.window != nil, !button.waiting { button.toggle() } } }
     }
 }

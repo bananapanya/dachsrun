@@ -40,7 +40,87 @@ enum Rank {
             let initials = field.initials
             if initials.starts(with:term.units) { best = max(best ?? 0,initials.count == term.units.count ? 74 : 62) }
         }
+        if best == nil, chain(term.units,field) || shortened(term.units,field) { best = 56 }
         return best
+    }
+    /// vscode for Visual Studio Code and gchrome for Google Chrome: the beginnings of words, one after another, from the first word on.
+    /// One of them has to be longer, or any three letters would name some title.
+    private static func chain(_ typed: [UInt16], _ field: Field) -> Bool {
+        let units = field.units, starts = field.starts
+        guard typed.count >= 4, typed.count <= 24, starts.count > 1, starts.count <= 6, starts[0] == 0 else { return false }
+        func fits(_ at: Int, _ word: Int, _ long: Bool) -> Bool {
+            if at == typed.count { return long }
+            for next in word..<starts.count where at > 0 || next == 0 {
+                let end = next+1 < starts.count ? starts[next+1] : units.count
+                var count = 0
+                while at+count < typed.count, starts[next]+count < end, typed[at+count] == units[starts[next]+count] { count += 1 }
+                while count > 0 { if fits(at+count,next+1,long || count >= 3) { return true }; count -= 1 }
+            }
+            return false
+        }
+        return fits(0,0,false)
+    }
+    /// 카톡 for 카카오톡 and 포샵 for 포토샵: whole syllables left out of one word, but not the first.
+    private static func shortened(_ typed: [UInt16], _ field: Field) -> Bool {
+        guard typed.count >= 2, typed.count <= 4, typed.allSatisfy(Hangul.isSyllable) else { return false }
+        for (index,start) in field.starts.enumerated() {
+            let word = field.units[start..<(index+1 < field.starts.count ? field.starts[index+1] : field.units.count)]
+            guard word.count > typed.count, word.count <= 7, word.first == typed[0], word.allSatisfy(Hangul.isSyllable) else { continue }
+            var rest = typed[...]
+            for unit in word where unit == rest.first { rest.removeFirst() }
+            if rest.isEmpty { return true }
+        }
+        return false
+    }
+
+    // MARK: - Slips of the finger
+
+    /// How well an entry answers a search with a letter wrong, left out, added or swapped. Asked only when nothing fits as typed.
+    static func near(_ query: Query, _ fields: [Field]) -> Double? {
+        guard !query.isEmpty else { return nil }
+        var total = 0.0
+        for (term,other) in zip(query.terms,query.other) {
+            var best = 0.0
+            for field in fields {
+                // The other words of the search may be right.
+                for form in [term,other].compactMap({ $0 }) { best = max(best,value(form,field) ?? 0,slip(form.letters,field)) }
+            }
+            guard best > 0 else { return nil }
+            total += best
+        }
+        return total/Double(query.terms.count)
+    }
+    /// One slip in five letters or more, two in ten. 계선기 has seven: ㄱㅖㅅㅓㄴㄱㅣ.
+    /// Hangul needs six, since a word of two syllables is soon another word: 크림 is no 크롬.
+    private static func slip(_ typed: [UInt16], _ field: Field) -> Double {
+        guard typed.count >= (Hangul.isConsonant(typed.first ?? 0) ? 6 : 5), typed.count <= 40 else { return 0 }
+        let most = typed.count >= 10 ? 2 : 1
+        var best = 0.0
+        for start in field.starts {
+            let word = Array(Hangul.jamo(field.units[start...]).prefix(typed.count+most))
+            // Nearly everyone gets the first letter right, and without it too much looks alike.
+            guard word.count+most >= typed.count, word.first == typed[0] else { continue }
+            let (slips,whole) = distance(typed,word)
+            guard slips <= most else { continue }
+            best = max(best,(whole ? 44 : 38)-6*Double(slips)-(start == 0 ? 0 : 3))
+        }
+        return best
+    }
+    /// The fewest slips between what was typed and the word or its beginning, and whether the whole word was typed.
+    /// Two letters that changed places are one slip.
+    private static func distance(_ a: [UInt16], _ b: [UInt16]) -> (Int,Bool) {
+        var before = [Int](), last = Array(0...b.count)
+        for i in 1...a.count {
+            var row = [i]
+            for j in stride(from:1,through:b.count,by:1) {
+                var cost = min(last[j]+1,row[j-1]+1,last[j-1]+(a[i-1] == b[j-1] ? 0 : 1))
+                if i > 1, j > 1, a[i-1] == b[j-2], a[i-2] == b[j-1] { cost = min(cost,before[j-2]+1) }
+                row.append(cost)
+            }
+            (before,last) = (last,row)
+        }
+        let least = last.min() ?? a.count
+        return (least,last[b.count] == least)
     }
 }
 

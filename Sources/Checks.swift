@@ -6,17 +6,19 @@ import Quartz
 /// Run with `--check`. Uses made-up apps and its own settings. Nothing is opened, copied or sent.
 enum Checks {
     private static var count = 0
-    private static func check(_ value: Bool, _ label: String) {
+    static func check(_ value: Bool, _ label: String) {
         guard value else { print("FAIL: " + label); exit(1) }
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("mac",mac),("look",look),("reach",reach)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("english",english),("mac",mac),("look",look),("reach",reach)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
-    private static let asked = ["look","reach"]
+    private static let asked = ["look","reach","english"]
     static func run(_ name: String?) {
         let chosen = parts.filter { name == nil ? !asked.contains($0.0) : $0.0 == name }
         guard !chosen.isEmpty else { print("No such part"); exit(2) }
+        // The parts are written for the Korean app, whatever the language of this Mac.
+        Tongue.english = name == "english"
         chosen.forEach { $0.1() }
         print("\(name ?? "all"): \(count) checks passed")
     }
@@ -29,6 +31,21 @@ enum Checks {
                                ("와이파이","Wi‑Fi"),("wifi","Wi‑Fi"),("ㅂㄹㅌㅅ","Bluetooth"),("한영","키보드"),("시스템설정","시스템 설정"),("saf","Safari"),("ㄴㅁㄹㅁ","Safari")] {
             check(first(typed,model) == wanted,"\(typed) finds \(wanted), not \(model.shown.first?.title ?? "nothing")")
         }
+        // Shortened, and with a letter wrong, left out, added or swapped.
+        for (typed,wanted) in [("사파리","Safari"),("ㅅㅍㄹ","Safari"),("vscode","Visual Studio Code"),("gchrome","Google Chrome"),("chorme","Google Chrome"),("crome","Google Chrome"),("chrrome","Google Chrome"),
+                               ("계선기","계산기"),("rPtjsrl","계산기"),("시스템 셜정","시스템 설정"),("calculater","계산기"),("비주얼 스튜디어","Visual Studio Code"),("safsri","Safari")] {
+            check(first(typed,model) == wanted,"\(typed) finds \(wanted), not \(model.shown.first?.title ?? "nothing")")
+        }
+        for (typed,name) in [("카톡","KakaoTalk"),("카카오톡","KakaoTalk"),("포샵","포토샵"),("디코","디스코드"),("스랙","Slack"),("포토숍","포토샵")] {
+            let fields = ([name] + Catalog.names("",[name])).map(Field.init)
+            check((Rank.score(Query(typed),fields) ?? Rank.near(Query(typed),fields)) != nil,"\(typed) names \(name)")
+        }
+        for typed in ["네모","크림","보고서","report","hello","apple pie","산책하는 날","크림"] {
+            model.search(typed)
+            check(!model.shown.contains { [.app,.pane].contains($0.kind) },"\(typed) is taken for \(model.shown.first?.title ?? "")")
+        }
+        check(Rank.score(Query("포장"),[Field("포토샵")]) == nil && Rank.score(Query("vsco"),[Field("Visual Studio Code")]) == nil && Rank.score(Query("vscod"),[Field("Visual Studio Code")]) != nil,"letters that are not there name nothing")
+        check(Catalog.called.values.allSatisfy { !$0.isEmpty } && Hangul.jamo(Array("계산a".utf16)[...]) == Array("ㄱㅖㅅㅏㄴa".utf16),"syllables taken apart")
         model.search("ㅅㅈ")
         check(model.shown.contains { $0.title == "사진" } && model.shown.contains { $0.title == "시스템 설정" },"initials name several")
         check(Rank.score(Query("a"),[Field("Safari")]) == nil,"one letter inside a word finds nothing")
@@ -427,7 +444,7 @@ enum Checks {
         model.act = { acted.append(($0.title,$1)) }
         model.search("기획안")
         check(model.shown.map(\.kind) == [.file,.web,.ask] && model.shown[0].title == "신제품 기획안.pages" && model.shown[0].detail == "~/Documents/기획","a file is found by its name")
-        check(model.acts(model.shown[0]) == [.open,.reveal,.look,.copy,.path],"what can be done with a file")
+        check(model.acts(model.shown[0]) == [.open,.with,.reveal,.look,.copy,.path,.rename,.move,.trash],"what can be done with a file")
         check(model.key(kVK_ANSI_Y,.command) && acted.last?.1 == .look,"⌘Y looks at a file")
         model.run()
         check(acted.last?.1 == .open && model.habits.isEmpty,"an opened file is not kept")
@@ -793,7 +810,7 @@ enum Checks {
         model.selected = 3
         check(model.key(kVK_LeftArrow,[]) && model.shown.map(\.id) == [chrome,code,"app:com.apple.Notes"] && model.selected == 1,"← folds from a window as well, and the app is chosen")
         check(!model.key(kVK_LeftArrow,[]) && model.key(kVK_RightArrow,[]) && model.shown.count == 6 && model.selected == 1 && shut == 0 && acted.isEmpty,"→ unfolds, and nothing is opened")
-        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.fold,.reveal,.copy,.path,.nick] && model.name(.fold,model.shown[1]) == "창 접기","so do the acts")
+        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.fold,.reveal,.copy,.path,.nick,.hot] && model.name(.fold,model.shown[1]) == "창 접기","so do the acts")
         model.picked = 1
         check(model.key(kVK_Return,[]) && model.menu == nil && model.shown.count == 3 && model.name(.fold,model.shown[1]) == "창 펼치기" && shut == 0,"without closing the list")
         // Names that come later keep the list as it was left.
@@ -974,8 +991,8 @@ enum Checks {
         model.act = { acted.append(($0.title,$1)) }
         model.close = { closed += 1 }
         model.search("메모")
-        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.reveal,.copy,.path,.nick],"⌘K shows what can be done with an app")
-        check(model.key(kVK_DownArrow,[]) && model.picked == 1 && model.selected == 0 && model.key(kVK_UpArrow,[]) && model.key(kVK_UpArrow,[]) && model.picked == 4,"arrows choose among the acts")
+        check(model.key(kVK_ANSI_K,.command) && model.menu == [.open,.reveal,.copy,.path,.nick,.hot],"⌘K shows what can be done with an app")
+        check(model.key(kVK_DownArrow,[]) && model.picked == 1 && model.selected == 0 && model.key(kVK_UpArrow,[]) && model.key(kVK_UpArrow,[]) && model.picked == 5,"arrows choose among the acts")
         check(model.key(kVK_ANSI_1,.command) == false || acted.isEmpty,"numbers open nothing behind the acts")
         check(model.key(kVK_Escape,[]) && model.menu == nil && model.text == "메모" && closed == 0,"esc goes back to the list first")
         model.running = { _ in true }
@@ -994,7 +1011,7 @@ enum Checks {
         model.search("naver.com")
         check(model.key(kVK_ANSI_C,.command) && acted.last! == ("https://naver.com",.copy) && model.shown[0].text == "https://naver.com","and on an address the address")
         model.search("와이파이")
-        check(model.acts(model.shown[0]) == [.open,.nick] && model.shown[0].verb == "열기","a setting can be opened and named")
+        check(model.acts(model.shown[0]) == [.open,.nick,.hot] && model.shown[0].verb == "열기","a setting can be opened and named")
         // Keys can be changed.
         model.search("메모")
         model.prefs.set(.reveal,Shortcut(code:kVK_ANSI_R,flags:cmdKey))
@@ -1003,9 +1020,9 @@ enum Checks {
         check(saved.key(.reveal).label == "⌘R" && saved.key(.look) == Act.look.standard && saved.keys.count == 1,"and is kept")
         model.prefs.set(.reveal,Act.reveal.standard); model.prefs.set(.menu,.off)
         check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
-        check(Act.editable.map { $0.standard.label } == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","끔","끔","끔","끔","끔","끔","⌘K","⌘,"],"the usual keys")
+        check(Act.editable.map { $0.standard }.filter { !$0.isOff }.map(\.label) == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","⌘K","⌘,"],"the usual keys")
         let taken = Preferences().taken(besides:.look)
-        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 16,"the usual keys get along")
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 16+5,"the usual keys get along")
         for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
                     Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
             check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
@@ -1022,7 +1039,7 @@ enum Checks {
             check(first(typed,fresh) == wanted,"\(typed) finds \(wanted), not \(fresh.shown.first?.title ?? "nothing")")
         }
         check(Power.allCases.filter(\.asks) == [.restart,.shutdown,.logout] && Power.restart.entry.verb == "실행" && Power.restart.entry.detail.contains("확인"),"macOS asks before it restarts")
-        check(Set(Catalog.commands.map(\.id)).count == Catalog.commands.count && Catalog.commands.count == Power.allCases.count+5,"each command once")
+        check(Set(Catalog.commands.map(\.id)).count == Catalog.commands.count && Catalog.commands.count == Power.allCases.count+9,"each command once")
     }
     private static func update() {
         let updates = RunUpdater()

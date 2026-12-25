@@ -58,7 +58,7 @@ struct Row: View {
     @ObservedObject var model: RunModel
     @LocalState private var hovering = false
     private var chosen: Bool { model.selected == index }
-    private var local: Bool { [.app,.pane,.command,.file,.spot,.tab,.window].contains(entry.kind) }
+    private var local: Bool { [.app,.pane,.command,.file,.spot,.tab,.window,.snip,.script].contains(entry.kind) }
     private var quiet: Color { chosen ? Color.ink.opacity(0.85) : .muted }
     /// How many windows the app has, and whether they are listed below. A click opens and closes that list.
     @ViewBuilder private var fold: some View {
@@ -66,12 +66,12 @@ struct Row: View {
             let open = model.unfolded(entry), count = model.windows(entry).count
             Button { model.fold(entry) } label: {
                 HStack(spacing:4) {
-                    Text("창 \(count)개").font(Theme.font(Theme.sized(11),.medium)).monospacedDigit()
+                    Text(t("창 \(count)개","\(count) \(count == 1 ? "window" : "windows")")).font(Theme.font(Theme.sized(11),.medium)).monospacedDigit()
                     Image(systemName:open ? "chevron.down" : "chevron.right").font(.system(size:Theme.sized(9),weight:.semibold)).frame(width:Theme.sized(9))
                 }
                 .foregroundStyle(quiet).padding(.horizontal,Theme.sized(7)).frame(height:Theme.sized(20))
                 .background(Theme.skin.edge(6).fill(chosen ? Color.ink.opacity(0.18) : Color.text.opacity(0.07))).contentShape(Rectangle())
-            }.buttonStyle(.plain).focusable(false).fixedSize().help(open ? "창 접기 ←" : "창 펼치기 →").accessibilityLabel("창 \(count)개 " + (open ? "접기" : "펼치기"))
+            }.buttonStyle(.plain).focusable(false).fixedSize().help(open ? t("창 접기 ←","Hide Windows ←") : t("창 펼치기 →","Show Windows →")).accessibilityLabel(t("창 \(count)개 ","\(count) windows, ") + (open ? t("접기","Hide") : t("펼치기","Show")))
         }
     }
     var body: some View {
@@ -87,7 +87,7 @@ struct Row: View {
             // A folder may be long. Its end says the most.
             HStack(spacing:6) {
                 if model.isOpen(entry) { Circle().fill(chosen ? Color.ink : .accent).frame(width:Theme.sized(6),height:Theme.sized(6)).accessibilityHidden(true) }
-                Text(entry.detail + (model.isOpen(entry) ? " · 열려 있음" : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head)
+                Text(entry.detail + (model.isOpen(entry) ? t(" · 열려 있음"," · open") : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head)
             }
             Text(index < 9 ? "⌘\(index+1)" : "").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(quiet)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
@@ -100,7 +100,7 @@ struct Row: View {
         .accessibilityElement(children:.combine)
         .accessibilityAddTraits(chosen ? [.isButton,.isSelected] : .isButton)
         .accessibilityAction { model.run(index) }
-        .accessibilityActions { if model.folds(entry) { Button(model.unfolded(entry) ? "창 접기" : "창 펼치기") { model.fold(entry) } } }
+        .accessibilityActions { if model.folds(entry) { Button(model.unfolded(entry) ? t("창 접기","Hide Windows") : t("창 펼치기","Show Windows")) { model.fold(entry) } } }
     }
 }
 
@@ -112,6 +112,7 @@ struct EntryIcon: View {
         switch entry.icon {
         case .file(let path): GeometryReader { Picture(path:path,size:min($0.size.width,$0.size.height)) }
         case .symbol(let name): Symbol(name:name,chosen:chosen,factor:factor)
+        case .text(let text): Text(text).font(.system(size:(20*factor).rounded())).fixedSize().accessibilityHidden(true)
         }
     }
 }
@@ -166,7 +167,7 @@ struct UpdateBadge: View {
                     .padding(.horizontal,9).frame(height:22).background(Color.accent,in:Theme.skin.edge(11))
             }
             .buttonStyle(.plain).focusable(false)
-            .help("DachsRun \(version) · 눌러서 업데이트 화면 열기").accessibilityLabel(text)
+            .help(t("DachsRun \(version) · 눌러서 업데이트 화면 열기","DachsRun \(version) · click for the update settings")).accessibilityLabel(text)
         }
     }
 }
@@ -190,7 +191,7 @@ struct RootView: View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"앱, 창, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기",label:"검색",size:Theme.sized(21),focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:t("앱, 창, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기","Apps, windows, tabs, files, settings, sums, web, AI"),label:t("검색","Search"),size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
                 ClearButton(shown:!model.text.isEmpty,size:Theme.sized(15)) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
@@ -212,18 +213,18 @@ struct RootView: View {
             Rule()
             HStack(spacing:14) {
                 if model.menu != nil {
-                    hint("↩","실행")
-                    hint("esc","목록으로")
+                    hint("↩",t("실행","Run"))
+                    hint("esc",t("목록으로","Back"))
                 } else if let entry = model.chosen {
                     hint("↩",model.name(.open,entry))
                     if model.folds(entry) { hint(model.unfolded(entry) ? "←" : "→",model.name(.fold,entry)) } else if entry.file != nil { hint(.reveal) }
-                    if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,"동작") }.buttonStyle(.plain) }
+                    if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,t("동작","Actions")) }.buttonStyle(.plain) }
                 } else {
-                    Text("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다").font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
+                    Text(t("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다","A few letters are enough")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 // Without a bar beside the rows this is what tells that there are more.
-                if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓","\(model.shown.count-model.prefs.rows)개 더") }
+                if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓",t("\(model.shown.count-model.prefs.rows)개 더","\(model.shown.count-model.prefs.rows) more")) }
                 UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
                 Button { model.close(); model.openSettings() } label: { hint(.settings) }.buttonStyle(.plain)
             }.padding(.horizontal,18).frame(height:Self.foot)
@@ -255,23 +256,31 @@ struct RootView: View {
 }
 
 struct SettingsView: View {
-    static let size = CGSize(width:500,height:600)
+    /// The names of the pages are longer in English.
+    static var size: CGSize { CGSize(width:Tongue.english ? 620 : 500,height:600) }
+    /// Taller only for a picture of a whole page.
+    var height = size.height
     @ObservedObject var model: RunModel
     @ObservedObject var updater: RunUpdater
     @ObservedObject var clips: ClipModel
     /// Whether clips lie on disk that this run has not opened. Nil when it has opened them.
     var held: Bool?
     var clear: () -> Void = {}
+    /// The folder that is shared with other Macs, and what chooses it.
+    var share: (URL?) -> Void = { _ in }
+    @LocalState var shared: URL?
+    @LocalState private var moved = ""
     @LocalState private var asking = false
     @LocalState private var cleared = false
     @LocalState private var login = LoginItem.on
     @LocalState private var loginNote = LoginItem.note
     @LocalState private var keyRefusal = ""
     @LocalState private var listRefusal = ""
+    @LocalState private var hotRefusal = ""
     var body: some View {
         VStack(spacing:0) {
-            Picker("설정 화면",selection:$model.pane) { ForEach(Pane.allCases,id:\.self) { Text($0.name).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().frame(width:460).padding(.top,14).padding(.bottom,2)
+            Picker(t("설정 화면","Settings pane"),selection:$model.pane) { ForEach(Pane.allCases,id:\.self) { Text($0.name).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().frame(width:Self.size.width-40).padding(.top,14).padding(.bottom,2)
             Form {
                 switch model.pane {
                 case .general: general
@@ -284,55 +293,69 @@ struct SettingsView: View {
                 }
             }.formStyle(.grouped)
         }
-        .frame(width:Self.size.width,height:Self.size.height)
+        .frame(width:Self.size.width,height:height)
         .tint(Theme.skin.system && Theme.tint == .system ? nil : Color.accent)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login = LoginItem.on; loginNote = LoginItem.note; clips.access = Reach.control }
     }
 
     @ViewBuilder private var general: some View {
-        Section("열기") {
-            Toggle("로그인 시 자동 실행",isOn:Binding(get:{ login },set:{ loginNote = LoginItem.set($0); login = LoginItem.on }))
+        Section(t("열기","Opening")) {
+            Toggle(t("로그인 시 자동 실행","Open at login"),isOn:Binding(get:{ login },set:{ loginNote = LoginItem.set($0); login = LoginItem.on }))
             if !loginNote.isEmpty { note(loginNote) }
         }
-        Section("검색") {
-            Toggle("파일과 폴더도 찾기",isOn:$model.prefs.files)
-            note("홈 폴더에서 이름으로 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.")
-            Toggle("열린 앱의 창 펼쳐 보기",isOn:$model.prefs.unfolds)
-            if !Reach.pictures { LabeledContent("창 제목을 읽는 권한") { Button("권한 허용…") { _ = CGRequestScreenCaptureAccess() } } }
-            note("창이 여러 개인 앱은 아래에 창마다 한 줄씩 나옵니다. 입력했을 때는 맨 위 앱만 펼칩니다. 끄면 →로 펼치고 ←로 접습니다. 창 제목은 저장하지 않습니다.")
-            Toggle("브라우저 탭도 찾기",isOn:$model.prefs.tabs)
-            if model.prefs.tabs, !clips.access { LabeledContent("탭을 읽는 권한") { Button("권한 허용…") { Reach.askControl() } } }
-            note("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.")
-            Toggle("자주 여는 항목을 위로",isOn:$model.prefs.learns)
+        Section(t("검색","Search")) {
+            Toggle(t("파일과 폴더도 찾기","Also find files and folders"),isOn:$model.prefs.files)
+            note(t("홈 폴더에서 이름으로 찾습니다. ‘내용 계약금’처럼 앞에 ‘내용’을 쓰면 파일 안의 글을 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.","Looks for names in your home folder. Begin with “inside”, as in “inside invoice”, to find what is written in files. It uses the index Spotlight keeps on this Mac. What is found is not kept."))
+            Toggle(t("열린 앱의 창 펼쳐 보기","List the windows of open apps"),isOn:$model.prefs.unfolds)
+            if !Reach.pictures { LabeledContent(t("창 제목을 읽는 권한","Permission to read window titles")) { Button(t("권한 허용…","Allow…")) { _ = CGRequestScreenCaptureAccess() } } }
+            note(t("창이 여러 개인 앱은 아래에 창마다 한 줄씩 나옵니다. 입력했을 때는 맨 위 앱만 펼칩니다. 끄면 →로 펼치고 ←로 접습니다. 창 제목은 저장하지 않습니다.","An app with several windows gets a row for each. While you type, only the first app does. When this is off, → shows them and ← hides them. Window titles are not kept."))
+            Toggle(t("다른 디스크의 파일도 찾기","Also find files on other disks"),isOn:$model.prefs.drives).disabled(!model.prefs.files)
+            Toggle(t("브라우저 탭도 찾기","Also find browser tabs"),isOn:$model.prefs.tabs)
+            if model.prefs.tabs, !clips.access { LabeledContent(t("탭을 읽는 권한","Permission to read tabs")) { Button(t("권한 허용…","Allow…")) { Reach.askControl() } } }
+            note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
+            Toggle(t("자주 여는 항목을 위로","Put what you open often first"),isOn:$model.prefs.learns)
             HStack {
-                note("연 앱, 설정, 바로가기와 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.")
+                note(t("연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.","Keeps which apps, settings, commands, shortcuts and snippets you open and what you typed for them, on this Mac only. Sums, files, tabs and web searches are not kept."))
                 Spacer()
-                Button("기록 지우기") { model.forgetHabits() }.disabled(model.habits.isEmpty)
+                Button(t("기록 지우기","Clear")) { model.forgetHabits() }.disabled(model.habits.isEmpty)
             }
+        }
+        Section(t("설정 옮기기","Move Settings")) {
+            LabeledContent(t("파일로","As a file")) {
+                Button(t("내보내기…","Export…"),action:export)
+                Button(t("가져오기…","Import…"),action:bring)
+            }
+            LabeledContent(t("다른 Mac과 맞추기","Keep Macs in step")) {
+                if let shared { Text(shared.lastPathComponent).foregroundStyle(Color.secondary).help(shared.path); Button(t("끄기","Turn Off")) { share(nil); self.shared = nil } }
+                else { Button(t("폴더 고르기…","Choose Folder…"),action:chooseShared) }
+            }
+            note(t("설정, 별명, 바로가기, 스니펫, 단축키를 옮깁니다. 연 기록과 클립보드는 옮기지 않습니다. iCloud Drive에 있는 폴더를 Mac마다 고르면 바꾼 설정이 서로 옮겨 가고, 마지막에 바꾼 쪽을 씁니다. 스니펫에 비밀번호를 적었다면 그 파일에도 그대로 들어갑니다.",
+                   "Settings, aliases, shortcuts, snippets and keys are moved. What you opened or copied is not. Choose the same iCloud Drive folder on each Mac and changes travel between them, the last one winning. A password kept in a snippet is in that file as well."))
+            if !moved.isEmpty { note(moved) }
         }
     }
 
     @ViewBuilder private var looks: some View {
-        Section("밝기") { LookPicker(prefs:$model.prefs) }
-        Section("테마") {
+        Section(t("밝기","Appearance")) { LookPicker(prefs:$model.prefs) }
+        Section(t("테마","Theme")) {
             SkinPicker(prefs:$model.prefs)
-            note(model.prefs.skin.note + " 검색에서 ‘\(model.prefs.skin.name) 테마’처럼 입력해도 바뀝니다.")
+            note(model.prefs.skin.note + t(" 검색에서 ‘\(model.prefs.skin.name) 테마’처럼 입력해도 바뀝니다."," You can also type “\(model.prefs.skin.name) theme” in the search."))
             if model.prefs.skin == .liquid {
-                Picker("유리",selection:$model.prefs.haze) { ForEach(Haze.allCases,id:\.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
+                Picker(t("유리","Glass"),selection:$model.prefs.haze) { ForEach(Haze.allCases,id:\.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
             }
         }
-        Section("강조 색") {
+        Section(t("강조 색","Accent Color")) {
             TintPicker(prefs:$model.prefs)
-            note("고른 줄, 찾은 글자, 테두리, 새 버전 표시의 색입니다.")
+            note(t("고른 줄, 찾은 글자, 테두리, 새 버전 표시의 색입니다.","The color of the chosen row, the letters found, borders and the update badge."))
         }
-        Section("검색 창") {
-            Picker("크기",selection:$model.prefs.scale) { ForEach(Scale.allCases,id:\.self) { Text($0.name).tag($0) } }
-            Picker("위치",selection:$model.prefs.place) { ForEach(Place.allCases,id:\.self) { Text($0.name).tag($0) } }
-            Picker("결과 수",selection:$model.prefs.rows) { ForEach(Array(Preferences.rows),id:\.self) { Text("\($0)줄").tag($0) } }
-            note("크기는 검색 창의 너비와 글자에 씁니다. 창은 포인터가 있는 모니터에 열립니다.")
+        Section(t("검색 창","Search Window")) {
+            Picker(t("크기","Size"),selection:$model.prefs.scale) { ForEach(Scale.allCases,id:\.self) { Text($0.name).tag($0) } }
+            Picker(t("위치","Position"),selection:$model.prefs.place) { ForEach(Place.allCases,id:\.self) { Text($0.name).tag($0) } }
+            Picker(t("결과 수","Results"),selection:$model.prefs.rows) { ForEach(Array(Preferences.rows),id:\.self) { Text(t("\($0)줄","\($0) rows")).tag($0) } }
+            note(t("크기는 검색 창의 너비와 글자에 씁니다. 창은 포인터가 있는 모니터에 열립니다.","The size sets the width and the letters of the search. It opens on the display with the pointer."))
         }
-        Section("열린 창 보기") {
-            Picker("처음 보기",selection:$model.prefs.showing) { ForEach(Showing.allCases,id:\.self) { Text($0.name).tag($0) } }
+        Section(t("열린 창 보기","Open Windows")) {
+            Picker(t("처음 보기","Opens as"),selection:$model.prefs.showing) { ForEach(Showing.allCases,id:\.self) { Text($0.name).tag($0) } }
         }
     }
 
@@ -341,68 +364,138 @@ struct SettingsView: View {
         let outside = model.outside, name = outside.name(outside.browser(model.prefs))
         if outside.hides(model.prefs) {
             let key = model.prefs.key(.secret)
-            return "주소, 웹 검색, AI 웹사이트를 여기서 엽니다." + (key.isOff ? "" : " \(key.label)로 그때만 \(model.prefs.secret ? "일반 창" : "시크릿 창")으로 엽니다.")
+            return t("주소, 웹 검색, AI 웹사이트를 여기서 엽니다.","Addresses, web searches and AI websites open here.") + (key.isOff ? "" : t(" \(key.label)로 그때만 \(model.prefs.secret ? "일반 창" : "시크릿 창")으로 엽니다."," \(key.label) opens one in \(model.prefs.secret ? "a normal" : "a private") window instead."))
         }
-        return "\(name)에서는 시크릿 창을 바로 열 수 없습니다. Chrome, Edge, Firefox, Brave, Whale, Vivaldi, Opera에서 됩니다."
-            + (model.prefs.secret ? " 지금은 일반 창으로도 열지 않고 알려 주기만 합니다." : "")
+        return t("\(name)에서는 시크릿 창을 바로 열 수 없습니다. Chrome, Edge, Firefox, Brave, Whale, Vivaldi, Opera에서 됩니다.","\(name) cannot open a private window directly. Chrome, Edge, Firefox, Brave, Whale, Vivaldi and Opera can.")
+            + (model.prefs.secret ? t(" 지금은 일반 창으로도 열지 않고 알려 주기만 합니다."," For now nothing is opened in a normal window either; you are only told.") : "")
     }
     @ViewBuilder private var web: some View {
         let outside = model.outside
-        Section("브라우저") {
-            Picker("브라우저",selection:$model.prefs.browser) {
-                Text(outside.usual.isEmpty || !outside.browsers.contains { $0.id == outside.usual } ? "기본 브라우저" : "기본 브라우저 (\(outside.name(outside.usual)))").tag("")
+        Section(t("브라우저","Browser")) {
+            Picker(t("브라우저","Browser"),selection:$model.prefs.browser) {
+                Text(outside.usual.isEmpty || !outside.browsers.contains { $0.id == outside.usual } ? t("기본 브라우저","Default Browser") : t("기본 브라우저 (\(outside.name(outside.usual)))","Default Browser (\(outside.name(outside.usual)))")).tag("")
                 ForEach(outside.browsers,id:\.id) { Text($0.name).tag($0.id) }
-                if !model.prefs.browser.isEmpty, !outside.browsers.contains(where:{ $0.id == model.prefs.browser }) { Text("설치되어 있지 않음").tag(model.prefs.browser) }
+                if !model.prefs.browser.isEmpty, !outside.browsers.contains(where:{ $0.id == model.prefs.browser }) { Text(t("설치되어 있지 않음","Not installed")).tag(model.prefs.browser) }
             }
-            Toggle("시크릿 창으로 열기",isOn:$model.prefs.secret)
+            Toggle(t("시크릿 창으로 열기","Open in a private window"),isOn:$model.prefs.secret)
             note(browserNote)
         }
-        Section("웹 검색") {
-            Picker("웹 검색",selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
-            note("입력한 글은 웹 검색을 골랐을 때만 보냅니다.")
+        Section(t("웹 검색","Web Search")) {
+            Picker(t("웹 검색","Web Search"),selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
+            note(t("입력한 글은 웹 검색을 골랐을 때만 보냅니다.","What you type is sent only when you choose the web search."))
         }
-        Section("AI에 묻기") {
-            Toggle("검색 목록에 ‘물어보기’ 넣기",isOn:$model.prefs.asks)
+        Section(t("AI에 묻기","Ask an AI")) {
+            Toggle(t("검색 목록에 ‘물어보기’ 넣기","Show “Ask” among the results"),isOn:$model.prefs.asks)
             Picker("AI",selection:$model.prefs.assistant) { ForEach(Assistant.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
-            Picker("여는 곳",selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
+            Picker(t("여는 곳","Opens in"),selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
             note(helperNote)
-            note("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 갑니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 보내는 것은 직접 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.")
+            note(t("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 갑니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 보내는 것은 직접 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.","What you type goes to that service only when you choose “Ask”. An app gets the question in a new chat, and you send it yourself. Gemini takes no question in its address, so it is copied to the clipboard first."))
         }
     }
     /// Which assistants have an app here, and what the other key does.
     private var helperNote: String {
         let here = Assistant.allCases.filter { model.outside.helpers[$0] != nil }.map(\.name), key = model.prefs.key(.other)
-        if here.isEmpty { return "이 Mac에는 AI 앱이 없어 웹으로 엽니다." }
-        return "이 Mac에 앱이 있는 것: " + here.joined(separator:", ") + "." + (key.isOff ? "" : " \(key.label)로 그때만 \(model.prefs.via == .app ? "웹" : "앱")으로 엽니다.")
+        if here.isEmpty { return t("이 Mac에는 AI 앱이 없어 웹으로 엽니다.","There is no AI app on this Mac, so the web is used.") }
+        return t("이 Mac에 앱이 있는 것: ","Apps on this Mac: ") + here.joined(separator:", ") + "." + (key.isOff ? "" : t(" \(key.label)로 그때만 \(model.prefs.via == .app ? "웹" : "앱")으로 엽니다."," \(key.label) opens one in \(model.prefs.via == .app ? "the web" : "the app") instead."))
     }
 
     /// A key that opens DachsRun from anywhere would never reach the list.
     private func anywhere(_ key: Shortcut) -> String? {
-        key.refusal ?? (key.isOff ? nil : Act.editable.first { model.prefs.key($0) == key }.map { "목록에서 ‘\($0.name)’에 쓰는 키입니다. 다른 키를 고르세요." })
+        if !key.isOff, let same = model.prefs.hots.first(where:{ $0.key == key }) { return Self.used(same.title) }
+        return free(key)
+    }
+    private func free(_ key: Shortcut) -> String? {
+        key.refusal ?? (key.isOff ? nil : Act.editable.first { model.prefs.key($0) == key }.map { Self.used($0.name) })
+    }
+    private static func used(_ name: String) -> String { t("‘\(name)’에 쓰는 키입니다. 다른 키를 고르세요.","“\(name)” uses this key. Choose another.") }
+    /// A key for one entry must not be one of the others, in the list or anywhere.
+    private func single(_ key: Shortcut, _ id: String) -> String? {
+        if let same = model.prefs.global(besides:id).first(where:{ !key.isOff && $0.1 == key }) { return Self.used(same.0) }
+        return free(key)
+    }
+    private func export() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = Backup.name
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try Backup.write(model.prefs).write(to:url,options:.atomic); moved = t("‘\(url.lastPathComponent)’에 저장했습니다.","Saved to “\(url.lastPathComponent)”.") }
+        catch { moved = t("저장하지 못했습니다 · ","Could not be saved · ") + error.localizedDescription }
+    }
+    private func bring() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let prefs = (try? Data(contentsOf:url)).flatMap(Backup.read) else { moved = t("DachsRun 설정 파일이 아닙니다.","This is not a DachsRun settings file."); return }
+        guard agreed(url.lastPathComponent) else { return }
+        model.prefs = prefs
+        moved = t("설정을 가져왔습니다.","Settings imported.")
+    }
+    /// What is here now is gone after it, so it is asked first.
+    private func agreed(_ name: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = t("지금 설정을 ‘\(name)’의 설정으로 바꿀까요?","Replace the current settings with those in “\(name)”?")
+        alert.informativeText = t("지금의 별명, 바로가기, 스니펫, 단축키가 없어집니다.","The aliases, shortcuts, snippets and keys of this Mac are replaced.")
+        alert.offer(t("바꾸기","Replace"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+    private func chooseShared() {
+        let panel = NSOpenPanel()
+        (panel.canChooseFiles,panel.canChooseDirectories,panel.canCreateDirectories) = (false,true,true)
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs",isDirectory:true)
+        panel.prompt = t("고르기","Choose")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Another Mac was here first, so its settings are the ones to take.
+        if Sync.holds(url), !agreed(Backup.name) { return }
+        share(url)
+        shared = url
     }
     private var usual: Bool { model.prefs.keys.isEmpty && model.prefs.key == .standard && model.prefs.windows == .windows && model.prefs.clipKey == .clips }
     @ViewBuilder private var keys: some View {
-        Section("어디서나") {
-            LabeledContent("검색") {
+        Section(t("어디서나","Anywhere")) {
+            LabeledContent(t("검색","Search")) {
                 KeyField(key:$model.prefs.key,refused:{ keyRefusal = $0 },waits:{ keyRefusal = ""; model.choosingKey($0) },rule:anywhere).frame(width:130,height:24)
             }
-            LabeledContent("열린 창 보기") {
-                KeyField(key:$model.prefs.windows,refused:{ keyRefusal = $0 },waits:{ keyRefusal = ""; model.choosingKey($0) },rule:anywhere,name:"열린 창 보기 단축키")
+            LabeledContent(t("열린 창 보기","Open Windows")) {
+                KeyField(key:$model.prefs.windows,refused:{ keyRefusal = $0 },waits:{ keyRefusal = ""; model.choosingKey($0) },rule:anywhere,name:t("열린 창 보기 단축키","Open Windows hotkey"))
                     .frame(width:130,height:24)
             }
-            LabeledContent("클립보드 기록") {
-                KeyField(key:$model.prefs.clipKey,refused:{ keyRefusal = $0 },waits:{ keyRefusal = ""; model.choosingKey($0) },rule:anywhere,name:"클립보드 기록 단축키")
+            LabeledContent(t("클립보드 기록","Clipboard History")) {
+                KeyField(key:$model.prefs.clipKey,refused:{ keyRefusal = $0 },waits:{ keyRefusal = ""; model.choosingKey($0) },rule:anywhere,name:t("클립보드 기록 단축키","Clipboard History hotkey"))
                     .frame(width:130,height:24)
             }
             if !keyRefusal.isEmpty { note(keyRefusal) }
             ForEach([model.keyNote,model.windowsNote,model.clipNote].filter { !$0.isEmpty },id:\.self) { note($0) }
-            if !model.prefs.clips { note("클립보드 기록의 단축키는 기록을 켠 동안에만 씁니다.") }
+            if !model.prefs.clips { note(t("클립보드 기록의 단축키는 기록을 켠 동안에만 씁니다.","The hotkey for the clipboard history works only while the history is on.")) }
         }
-        Section("검색 목록에서") {
+        Section(t("항목마다","For Single Items")) {
+            ForEach(model.prefs.hots) { hot in
+                HStack {
+                    Text(model.entry(hot.id)?.title ?? hot.title).lineLimit(1).foregroundStyle(model.entry(hot.id) == nil ? Color.secondary : .primary)
+                    Spacer()
+                    KeyField(key:Binding(get:{ model.prefs.hots.first { $0.id == hot.id }?.key ?? .off },set:{ key in if let index = model.prefs.hots.firstIndex(where:{ $0.id == hot.id }) { model.prefs.hots[index].key = key } }),
+                             refused:{ hotRefusal = $0 },waits:{ if $0 { hotRefusal = ""; model.keying = nil }; model.choosingKey($0) },rule:{ single($0,hot.id) },name:hot.title + t(" 단축키"," hotkey"),begins:model.keying == hot.id)
+                        .frame(width:130,height:24)
+                    Button { model.prefs.hots.removeAll { $0.id == hot.id } } label: { Image(systemName:"minus.circle").foregroundStyle(Color.secondary) }.buttonStyle(.plain)
+                        .help(t("‘\(hot.title)’ 단축키 지우기","Remove the hotkey for “\(hot.title)”")).accessibilityLabel(t("‘\(hot.title)’ 단축키 지우기","Remove the hotkey for “\(hot.title)”"))
+                }
+            }
+            if !hotRefusal.isEmpty { note(hotRefusal) }
+            if !model.hotNote.isEmpty { note(model.hotNote) }
+            HStack(alignment:.top) {
+                note(t("검색을 열지 않고 앱, 창 배치, 스니펫, 명령을 바로 실행합니다. 검색에서 항목을 고르고 동작 메뉴의 ‘전역 단축키 정하기’로도 추가합니다.","Opens an app, places a window, pastes a snippet or runs a command without the search. You can also add one from the actions of any result."))
+                Spacer()
+                Menu(t("추가","Add")) {
+                    Menu(t("창 배치","Window Placement")) { ForEach(Catalog.snaps) { one in Button(one.title) { model.addHot(one) } } }
+                    Menu(t("시스템 조작","System Control")) { ForEach(Catalog.controls) { one in Button(one.title) { model.addHot(one) } } }
+                    Menu(t("앱","Apps")) { ForEach(model.installed.filter { $0.kind == .app }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { one in Button(one.title) { model.addHot(one) } } }
+                    Menu(t("스니펫과 스크립트","Snippets and Scripts")) { ForEach(model.catalog.filter { [.snip,.script,.spot].contains($0.kind) }) { one in Button(one.title) { model.addHot(one) } } }
+                }.fixedSize()
+            }
+        }
+        Section(t("검색 목록에서","In the Search")) {
             ForEach(Act.editable,id:\.self) { act in
                 LabeledContent(act.name) {
                     KeyField(key:Binding(get:{ model.prefs.key(act) },set:{ model.prefs.set(act,$0) }),refused:{ listRefusal = $0 },
-                             waits:{ listRefusal = ""; model.choosingKey($0) },rule:{ $0.listRefusal(model.prefs.taken(besides:act)) },name:act.name + " 단축키")
+                             waits:{ listRefusal = ""; model.choosingKey($0) },rule:{ $0.listRefusal(model.prefs.taken(besides:act)) },name:act.name + t(" 단축키"," hotkey"))
                         .frame(width:130,height:24)
                 }
             }
@@ -410,9 +503,9 @@ struct SettingsView: View {
         }
         Section {
             HStack(alignment:.top) {
-                note("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.")
+                note(t("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.","Click a key to change it. ⌫ turns it off and esc cancels. The keys that move (↑ ↓ Tab ⌃N ⌃P), open (↩) and open by number (⌘1–9) stay as they are."))
                 Spacer()
-                Button("기본값 복원") {
+                Button(t("기본값 복원","Restore Defaults")) {
                     keyRefusal = ""; listRefusal = ""
                     model.prefs.keys = [:]; model.prefs.key = .standard; model.prefs.windows = .windows; model.prefs.clipKey = .clips
                 }.disabled(usual)
@@ -422,37 +515,37 @@ struct SettingsView: View {
 
     /// The clips this run knows of, or that some lie on disk unopened.
     private var kept: String {
-        if clips.count > 0 { return "\(clips.count.formatted())개 · " + Int64(clips.bytes).formatted(.byteCount(style:.file)) }
-        return held == true && !cleared ? "지난 기록이 남아 있습니다" : "기록 없음"
+        if clips.count > 0 { return t("\(clips.count.formatted())개 · ","\(clips.count.formatted()) \(clips.count == 1 ? "item" : "items") · ") + Int64(clips.bytes).formatted(.byteCount(style:.file)) }
+        return held == true && !cleared ? t("지난 기록이 남아 있습니다","There is an earlier history") : t("기록 없음","No history")
     }
     @ViewBuilder private var clipboard: some View {
-        Section("기록") {
-            Toggle("복사한 것 기록하기",isOn:$model.prefs.clips)
-            note("복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다. 암호 앱에서 복사한 것과 50MB가 넘는 것은 남기지 않습니다. 아무것도 밖으로 보내지 않습니다.")
+        Section(t("기록","History")) {
+            Toggle(t("복사한 것 기록하기","Keep what you copy"),isOn:$model.prefs.clips)
+            note(t("복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다. 암호 앱에서 복사한 것과 50MB가 넘는 것은 남기지 않습니다. 아무것도 밖으로 보내지 않습니다.","The text, links, images and files you copy are kept on this Mac, encrypted. What you copy from a password app and anything over 50 MB is not kept. Nothing is sent anywhere."))
             if let warning = clips.warning, model.prefs.clips { Text(warning).font(.system(size:11)).foregroundStyle(Color.orange).fixedSize(horizontal:false,vertical:true) }
-            if model.prefs.clips, Self.twin { note("DachsClip도 켜져 있어 같은 것을 두 곳에 기록합니다. 한쪽만 쓰는 편이 좋습니다.") }
+            if model.prefs.clips, Self.twin { note(t("DachsClip도 켜져 있어 같은 것을 두 곳에 기록합니다. 한쪽만 쓰는 편이 좋습니다.","DachsClip is running as well, so both keep the same copies. One of them is enough.")) }
         }
-        Section("보관") {
-            Picker("보관 기간",selection:$model.prefs.clipDays) {
-                ForEach([7,30,90,0],id:\.self) { Text($0 == 0 ? "계속" : "\($0)일").tag($0) }
+        Section(t("보관","Storage")) {
+            Picker(t("보관 기간","Keep for"),selection:$model.prefs.clipDays) {
+                ForEach([7,30,90,0],id:\.self) { Text($0 == 0 ? t("계속","Always") : t("\($0)일","\($0) days")).tag($0) }
             }
             HStack {
-                note("고정한 것은 기간이 지나도 남습니다. \(ClipHistory.most.formatted())개나 \(ClipHistory.megabytes)MB가 넘으면 오래된 것부터 지웁니다.")
+                note(t("고정한 것은 기간이 지나도 남습니다. \(ClipHistory.most.formatted())개나 \(ClipHistory.megabytes)MB가 넘으면 오래된 것부터 지웁니다.","Pinned items stay. Over \(ClipHistory.most.formatted()) items or \(ClipHistory.megabytes) MB, the oldest are deleted first."))
                 Spacer()
             }
             LabeledContent(kept) {
-                Button("기록 모두 지우기") { asking = true }.disabled(clips.count == 0 && (held != true || cleared))
+                Button(t("기록 모두 지우기","Delete All")) { asking = true }.disabled(clips.count == 0 && (held != true || cleared))
             }
         }
-        .confirmationDialog("클립보드 기록을 모두 지울까요?",isPresented:$asking) {
-            Button("모두 지우기",role:.destructive) { clear(); cleared = true }
-            Button("취소",role:.cancel) {}
-        } message: { Text("고정한 것도 지웁니다. 되돌릴 수 없습니다.") }
-        Section("붙여넣기") {
-            LabeledContent("쓰던 앱에 바로 붙여넣기") {
-                if clips.access { Text("허용됨").foregroundStyle(Color.secondary) } else { Button("권한 허용…") { Reach.askControl() } }
+        .confirmationDialog(t("클립보드 기록을 모두 지울까요?","Delete the whole clipboard history?"),isPresented:$asking) {
+            Button(t("모두 지우기","Delete All"),role:.destructive) { clear(); cleared = true }
+            Button(t("취소","Cancel"),role:.cancel) {}
+        } message: { Text(t("고정한 것도 지웁니다. 되돌릴 수 없습니다.","Pinned items are deleted too. This cannot be undone.")) }
+        Section(t("붙여넣기","Pasting")) {
+            LabeledContent(t("쓰던 앱에 바로 붙여넣기","Paste into the app you were using")) {
+                if clips.access { Text(t("허용됨","Allowed")).foregroundStyle(Color.secondary) } else { Button(t("권한 허용…","Allow…")) { Reach.askControl() } }
             }
-            note("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.")
+            note(t("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.","With DachsRun allowed under “\(Paster.permission)” in Privacy & Security, ↩ pastes right away. It is used to press ⌘V for you. Without it the item is copied and you press ⌘V yourself."))
         }
     }
     /// The clipboard app of the same family, which keeps its own history.
@@ -464,24 +557,24 @@ struct SettingsView: View {
                 Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:56,height:56).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:3) {
                     Text("DachsRun").font(.system(size:18,weight:.semibold))
-                    Text("버전 " + UpdatePackage.current).foregroundStyle(Color.secondary)
+                    Text(t("버전 ","Version ") + UpdatePackage.current).foregroundStyle(Color.secondary)
                 }
             }.padding(.vertical,4)
         }
-        Section("업데이트") {
-            Toggle("업데이트 자동 확인",isOn:$model.prefs.autoUpdate).disabled(updater.blocked != nil)
-            note("하루 한 번 GitHub에서 확인합니다. 새 버전은 Mac을 5분 넘게 쓰지 않을 때 설치하고 DachsRun을 다시 엽니다.")
+        Section(t("업데이트","Updates")) {
+            Toggle(t("업데이트 자동 확인","Check for updates automatically"),isOn:$model.prefs.autoUpdate).disabled(updater.blocked != nil)
+            note(t("하루 한 번 GitHub에서 확인합니다. 새 버전은 Mac을 5분 넘게 쓰지 않을 때 설치하고 DachsRun을 다시 엽니다.","Looks at GitHub once a day. A new version is installed, and DachsRun opened again, when the Mac has not been used for five minutes."))
             HStack {
-                Button("지금 확인") { updater.check() }.disabled(updater.checking || updater.staged || updater.installing)
+                Button(t("지금 확인","Check Now")) { updater.check() }.disabled(updater.checking || updater.staged || updater.installing)
                 if let version = updater.available {
-                    Button("\(version) 설치 후 재시작",action:updater.update).disabled(updater.checking || updater.blocked != nil)
+                    Button(t("\(version) 설치 후 재시작","Install \(version) and Restart"),action:updater.update).disabled(updater.checking || updater.blocked != nil)
                 }
                 if updater.staged {
-                    Button("설치 후 재시작",action:updater.update).disabled(updater.installing)
-                    Button("취소",action:updater.cancel).disabled(updater.installing)
+                    Button(t("설치 후 재시작","Install and Restart"),action:updater.update).disabled(updater.installing)
+                    Button(t("취소","Cancel"),action:updater.cancel).disabled(updater.installing)
                 }
             }
-            Text("현재 버전 " + UpdatePackage.current + (updater.summary.isEmpty ? "" : " · " + updater.summary)).lineLimit(3).foregroundStyle(Color.secondary)
+            Text(t("현재 버전 ","Current version ") + UpdatePackage.current + (updater.summary.isEmpty ? "" : " · " + updater.summary)).lineLimit(3).foregroundStyle(Color.secondary)
             if let reason = updater.blocked { note(reason) }
             if let failure = updater.lastFailure { Text(failure).lineLimit(3).foregroundStyle(Color.orange) }
         }

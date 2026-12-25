@@ -56,7 +56,7 @@ final class OverviewPanel: NSPanel {
     init(_ model: OverviewModel, interactive: Bool = true) {
         self.interactive = interactive
         super.init(contentRect:CGRect(x:0,y:0,width:900,height:600),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-        title = "DachsRun 열린 창"
+        title = t("DachsRun 열린 창","DachsRun Open Windows")
         isFloatingPanel = true
         isOpaque = false
         isReleasedWhenClosed = false
@@ -108,6 +108,10 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settings: NSWindow?
     private var item: NSStatusItem?
     private let hotkey = Hotkey(1), windowsKey = Hotkey(2), clipsKey = Hotkey(3)
+    /// The keys of single entries, in the order of the settings.
+    private var itemKeys = [Hotkey]()
+    private var sync: Sync!
+    private var welcome: NSWindow?
     private var clips: ClipModel!
     private var clipPanel: ClipPanel!
     private var watcher: ClipWatcher!
@@ -118,7 +122,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var spread: OverviewPanel!
     private var capture: Task<Void,Never>?
     private var monitor: Any?
-    private var watching: AnyCancellable?, watchingWindows: AnyCancellable?, watchingUpdate: AnyCancellable?
+    private var watching: AnyCancellable?, watchingWindows: AnyCancellable?, watchingUpdate: AnyCancellable?, watchingFailure: AnyCancellable?
     private var toastPanel: NSPanel?
     private let files = FileSearch()
     private let look = Glance()
@@ -136,12 +140,12 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// Never shown. The search field takes its editing keys from here.
     static func editingMenu() -> NSMenu {
-        let menu = NSMenu(), edit = NSMenu(title:"편집"), window = NSMenu(title:"윈도우")
-        for (title,action,key) in [("실행 취소",Selector(("undo:")),"z"),("실행 복귀",Selector(("redo:")),"Z"),("오려두기",#selector(NSText.cut(_:)),"x"),
-                                   ("복사하기",#selector(NSText.copy(_:)),"c"),("붙여넣기",#selector(NSText.paste(_:)),"v"),("전체 선택",#selector(NSText.selectAll(_:)),"a")] {
+        let menu = NSMenu(), edit = NSMenu(title:t("편집","Edit")), window = NSMenu(title:t("윈도우","Window"))
+        for (title,action,key) in [(t("실행 취소","Undo"),Selector(("undo:")),"z"),(t("실행 복귀","Redo"),Selector(("redo:")),"Z"),(t("오려두기","Cut"),#selector(NSText.cut(_:)),"x"),
+                                   (t("복사하기","Copy"),#selector(NSText.copy(_:)),"c"),(t("붙여넣기","Paste"),#selector(NSText.paste(_:)),"v"),(t("전체 선택","Select All"),#selector(NSText.selectAll(_:)),"a")] {
             edit.addItem(withTitle:title,action:action,keyEquivalent:key)
         }
-        window.addItem(withTitle:"닫기",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        window.addItem(withTitle:t("닫기","Close"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         for part in [edit,window] { menu.addItem(withTitle:part.title,action:nil,keyEquivalent:"").submenu = part }
         return menu
     }
@@ -162,7 +166,11 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.close = { [weak self] in self?.hide() }
         model.openSettings = { [weak self] in self?.showSettings() }
         model.act = { [weak self] in self?.act($0,$1) }
-        model.find = { [files] in files.find($0,$1) }
+        model.find = { [files,weak model] in files.drives = model?.prefs.drives == true; files.find($0,$1) }
+        model.openScripts = { [weak self] in self?.openScripts() }
+        model.say = { Voice.say($0,after:$1) }
+        sync = Sync(store)
+        sync.came = { [weak self] in self?.model.prefs = $0 }
         model.running = { Self.running($0).isEmpty == false }
         model.look = Outside.read
         model.readTabs = Tabs.read
@@ -172,7 +180,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.changed = { [weak self] old in self?.apply(old) }
         model.choosingKey = { [weak self] choosing in
             guard let self else { return }
-            if choosing { for key in [self.hotkey,self.windowsKey,self.clipsKey] { _ = key.install(.off) } } else { self.installKey() }
+            if choosing { for key in [self.hotkey,self.windowsKey,self.clipsKey] + self.itemKeys { _ = key.install(.off) } } else { self.installKey(); self.installItemKeys() }
         }
         vault = (Vault.home(trial:trial),VaultKey.service + (trial ? ".trial" : ""))
         clips = ClipModel(history:ClipHistory(vault:nil),board:.general)
@@ -181,7 +189,9 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         clipPanel.delegate = self
         watcher = ClipWatcher(.general)
         watcher.found = { [weak self] in self?.clips.take($0) }
-        watcher.refused = { [weak self] in self?.toast("50MB보다 크거나 읽지 못한 항목이라 기록하지 않았습니다") }
+        watcher.refused = { [weak self] in self?.toast(t("50MB보다 크거나 읽지 못한 항목이라 기록하지 않았습니다","Not kept: larger than 50 MB, or it could not be read")) }
+        clips.say = { Voice.say($0) }
+        overview.say = { Voice.say($0) }
         clips.wrote = { [weak self] in self?.watcher.skip($0) }
         clips.close = { [weak self] in self?.hideClips() }
         clips.toast = { [weak self] in self?.toast($0) }
@@ -229,26 +239,32 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.appearance = model.prefs.look.appearance
         makeItem()
         installKey()
+        installItemKeys()
         model.load()
+        sync.look()
         if let problem = UserDefaults.standard.string(forKey:"lastUpdateError") {
             // Shown apart from the status, which the first automatic check replaces.
-            model.updater.lastFailure = "지난 업데이트 실패 · " + problem
+            model.updater.lastFailure = t("지난 업데이트 실패 · ","The last update failed · ") + problem
             UserDefaults.standard.removeObject(forKey:"lastUpdateError")
         }
         watchingUpdate = model.updater.$available.combineLatest(model.updater.$staged).receive(on:RunLoop.main).sink { [weak self] available,staged in
             self?.markUpdate(available != nil || staged)
             self?.waitForIdle(staged)
         }
+        watchingFailure = model.updater.$lastFailure.sink { if $0 != nil { Log.note("update failed") } }
         model.updater.probe()
         model.updater.schedule(model.prefs.autoUpdate)
         // After an update the app comes back the way it was: in the menu bar, with no window in the way.
         if CommandLine.arguments.contains(UpdatePackage.relaunchFlag) {
             store.set(true,forKey:"launched")
-            toast("DachsRun \(UpdatePackage.current) 업데이트 완료")
+            toast(t("DachsRun \(UpdatePackage.current) 업데이트 완료","Updated to DachsRun \(UpdatePackage.current)"))
         } else if !store.bool(forKey:"launched") || trial {
             store.set(true,forKey:"launched")
-            show()
+            _ = Log.fresh(store)
+            showWelcome()
+            return
         }
+        if Log.fresh(store) { toast(t("지난번에 DachsRun이 갑자기 종료됐습니다. ‘문제 신고’를 검색하면 알릴 수 있습니다","DachsRun quit unexpectedly last time. Search for “Report a Problem” to tell us")) }
     }
     func applicationWillTerminate(_ notification: Notification) {
         guard model != nil else { return }
@@ -266,6 +282,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func apply(_ old: Preferences) {
         let now = model.prefs
         if now.key != old.key || now.windows != old.windows || now.clipKey != old.clipKey || now.clips != old.clips { installKey(); markItem() }
+        if now.hots != old.hots { installItemKeys() }
+        sync.changed(now)
         if now.clips != old.clips { if now.clips { startClips() } else { stopClips() } }
         if now.clipDays != old.clipDays { clips.days = now.clipDays }
         if model.prefs.look != old.look { NSApp.appearance = model.prefs.look.appearance }
@@ -290,18 +308,46 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         func other(_ key: Shortcut, _ hotkey: Hotkey, _ name: String, besides: [(String,Shortcut)]) -> String {
             guard !key.isOff, let same = besides.first(where:{ $0.1 == key }) else { return install(key,hotkey,name) }
             _ = hotkey.install(.off)
-            return "\(name): \(same.0) 같은 단축키입니다. 다른 키를 고르세요."
+            return t("\(name): ‘\(same.0)’에 쓰는 키입니다. 다른 키를 고르세요.","\(name): “\(same.0)” uses this key. Choose another.")
         }
-        let first = install(prefs.key,hotkey,"검색"), second = other(prefs.windows,windowsKey,"열린 창 보기",besides:[("검색과",prefs.key)])
+        let first = install(prefs.key,hotkey,t("검색","Search")), second = other(prefs.windows,windowsKey,t("열린 창 보기","Open Windows"),besides:[(t("검색","Search"),prefs.key)])
         // Only while copies are kept, so that the key stays with whatever else uses it.
-        let third = other(prefs.clips ? prefs.clipKey : .off,clipsKey,"클립보드 기록",besides:[("검색과",prefs.key),("열린 창 보기와",prefs.windows)])
+        let third = other(prefs.clips ? prefs.clipKey : .off,clipsKey,t("클립보드 기록","Clipboard History"),besides:[(t("검색","Search"),prefs.key),(t("열린 창 보기","Open Windows"),prefs.windows)])
         if model.keyNote != first { model.keyNote = first }
         if model.windowsNote != second { model.windowsNote = second }
         if model.clipNote != third { model.clipNote = third }
     }
+    /// One for each entry that has a key. They work without the search, so an entry that is gone says so when its key is pressed.
+    private func installItemKeys() {
+        itemKeys.forEach { _ = $0.install(.off) }
+        var taken = [model.prefs.key,model.prefs.windows,model.prefs.clipKey].filter { !$0.isOff }, notes = [String]()
+        itemKeys = model.prefs.hots.filter { !$0.key.isOff }.enumerated().compactMap { index,hot in
+            // One that came from another Mac may already be in use here.
+            guard !taken.contains(hot.key) else { notes.append(t("\(hot.title): 다른 항목과 같은 단축키입니다.","\(hot.title): another item has the same hotkey.")); return nil }
+            taken.append(hot.key)
+            let key = Hotkey(UInt32(100+index))
+            let note = install(hot.key,key,hot.title)
+            if !note.isEmpty { notes.append(note) }
+            key.pressed = { [weak self] in self?.press(hot) }
+            return key
+        }
+        let note = notes.joined(separator:"\n")
+        if model.hotNote != note { model.hotNote = note }
+    }
+    private func press(_ hot: Hot) {
+        guard !carrying else { return }
+        guard let entry = model.entry(hot.id) else {
+            toast(t("‘\(hot.title)’ 항목을 찾지 못했습니다. 설정 › 단축키에서 고치세요","“\(hot.title)” is no longer there. Change it in Settings › Hotkeys"))
+            return
+        }
+        // Some of them go on in the search.
+        if case .type(let start) = entry.action { show(); model.search(start); return }
+        hide()
+        act(entry,.open)
+    }
     private func install(_ key: Shortcut, _ hotkey: Hotkey, _ name: String) -> String {
-        !hotkey.install(key) ? "\(name): \(key.label)를 쓸 수 없습니다. 다른 앱이 쓰고 있을 수 있습니다. 다른 키를 고르세요."
-            : key.system ? "\(name): macOS가 \(key.label)를 쓰고 있습니다. 시스템 설정의 키보드 단축키에서 끄거나 다른 키를 고르세요." : ""
+        !hotkey.install(key) ? t("\(name): \(key.label)를 쓸 수 없습니다. 다른 앱이 쓰고 있을 수 있습니다. 다른 키를 고르세요.","\(name): \(key.label) is not available. Another app may be using it. Choose another.")
+            : key.system ? t("\(name): macOS가 \(key.label)를 쓰고 있습니다. 시스템 설정의 키보드 단축키에서 끄거나 다른 키를 고르세요.","\(name): macOS uses \(key.label). Turn it off under Keyboard Shortcuts in System Settings, or choose another.") : ""
     }
 
     // MARK: - Doing
@@ -309,24 +355,33 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func act(_ entry: Entry, _ how: Act) {
         if let errand = model.outside.errand(entry,how,model.prefs) { run(errand); return }
         if how == .nick { model.nickname(entry); return }
+        if how == .hot { model.addHot(entry); model.pane = .keys; showSettings(); return }
         if case .window(let window) = entry.action, how != .open { arrange(window,how); return }
         if how != .open {
             switch (how,entry.file) {
             case (.reveal,let url?): NSWorkspace.shared.activateFileViewerSelecting([url])
             case (.look,let url?): look.show(url)
-            case (.path,let url?): copy(url.path,"경로를 복사했습니다")
+            case (.path,let url?): copy(url.path,t("경로를 복사했습니다","Path copied"))
+            case (.with,let url?):
+                guard let app = FileWork.askApp(url) else { return }
+                NSWorkspace.shared.open([url],withApplicationAt:app,configuration:NSWorkspace.OpenConfiguration()) { [weak self] _,problem in
+                    if let problem { DispatchQueue.main.async { self?.toast(t("열지 못했습니다 · ","Could not be opened · ") + problem.localizedDescription) } }
+                }
+            case (.rename,let url?): if let name = FileWork.askName(url) { work { let new = try FileWork.rename(url,to:name).lastPathComponent; return t("이름을 ‘\(new)’\(Hangul.toward(new)) 바꿨습니다","Renamed to “\(new)”") } }
+            case (.move,let url?): if let folder = FileWork.askFolder(url) { work { _ = try FileWork.move(url,to:folder); return t("‘\(folder.lastPathComponent)’ 폴더로 옮겼습니다","Moved to “\(folder.lastPathComponent)”") } }
+            case (.trash,let url?): work { try FileManager.default.trashItem(at:url,resultingItemURL:nil); return t("‘\(entry.title)’ 휴지통에 넣었습니다","“\(entry.title)” is in the Trash") }
             case (.quit,let url?):
                 let open = Self.running(url)
                 // The app may still ask about what is not saved, and stay.
-                toast(!open.isEmpty && !open.map({ $0.terminate() }).contains(false) ? "‘\(entry.title)’에 종료를 요청했습니다" : "‘\(entry.title)’ 종료하지 못했습니다")
+                toast(!open.isEmpty && !open.map({ $0.terminate() }).contains(false) ? t("‘\(entry.title)’에 종료를 요청했습니다","Asked “\(entry.title)” to quit") : t("‘\(entry.title)’ 종료하지 못했습니다","“\(entry.title)” could not be quit"))
             case (.copy,let url?):
                 // As Finder copies it: the file for a folder, its name for a text.
                 let item = NSPasteboardItem()
                 item.setString(url.absoluteString,forType:.fileURL)
                 item.setString(url.lastPathComponent,forType:.string)
                 NSPasteboard.general.clearContents()
-                toast(NSPasteboard.general.writeObjects([item]) ? "‘\(entry.title)’ 복사했습니다" : "복사하지 못했습니다")
-            case (.copy,nil): if let text = entry.text { copy(text,"주소를 복사했습니다") }
+                toast(NSPasteboard.general.writeObjects([item]) ? t("‘\(entry.title)’ 복사했습니다","Copied “\(entry.title)”") : t("복사하지 못했습니다","Could not be copied"))
+            case (.copy,nil): if let text = entry.text { copy(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text,[.snip,.emoji].contains(entry.kind) ? t("복사했습니다","Copied") : t("주소를 복사했습니다","Address copied")) }
             default: break
             }
             return
@@ -337,7 +392,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             how.activates = true
             NSWorkspace.shared.openApplication(at:url,configuration:how) { [weak self] _,problem in
                 guard let problem else { return }
-                DispatchQueue.main.async { self?.toast("‘\(entry.title)’ 앱을 열지 못했습니다 · " + problem.localizedDescription) }
+                DispatchQueue.main.async { self?.toast(t("‘\(entry.title)’ 앱을 열지 못했습니다 · ","“\(entry.title)” could not be opened · ") + problem.localizedDescription) }
             }
         case .pane(let id): open(URL(string:"x-apple.systempreferences:" + id)!)
         case .file(let url): open(url)
@@ -345,44 +400,90 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .open, .ask: break
         case .windows: showWindows()
         case .clips: showClips()
-        case .copy(let text): copy(text,"\(entry.title) 복사했습니다")
+        case .copy(let text): copy(text,t("\(entry.title) 복사했습니다","Copied \(entry.title)"))
         case .power(let power): if let problem = power.run() { toast(problem) }
         case .settings: showSettings()
         case .update: checkUpdates()
         case .leave: NSApp.terminate(nil)
-        case .tab(let tab): if !tab.show() { toast("그 탭으로 가지 못했습니다. 이미 닫혔을 수 있습니다") }
+        case .tab(let tab): if !tab.show() { toast(t("그 탭으로 가지 못했습니다. 이미 닫혔을 수 있습니다","That tab could not be reached. It may have been closed")) }
         case .window(let window): go(window)
         case .snap(let snap): if let problem = Reach.lay(Reach.current(),snap) { toast(problem) }
         case .looks: model.pane = .look; showSettings()
-        case .skin(let skin): model.prefs.skin = skin; toast("‘\(skin.name)’ 테마로 바꿨습니다")
-        case .look(let look): model.prefs.look = look; toast("밝기를 ‘\(look.name)’\(Hangul.toward(look.name)) 바꿨습니다")
+        case .control(let control): let text = control.run(); if !text.isEmpty { toast(text) }
+        case .volume(let amount): toast(Control.set(amount))
+        case .paste(let text): paste(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text)
+        // The search goes on with it and never comes here.
+        case .type: break
+        case .script(let url,let rest): Scripts.run(url,rest,entry.title) { [weak self] in self?.toast($0) }
+        case .shortcut(let id): Shortcuts.run(id,entry.title) { [weak self] in self?.toast($0) }
+        case .scripts: openScripts()
+        case .welcome: showWelcome()
+        case .report: report()
+        case .skin(let skin): model.prefs.skin = skin; toast(t("‘\(skin.name)’ 테마로 바꿨습니다","Theme changed to “\(skin.name)”"))
+        case .look(let look): model.prefs.look = look; toast(t("밝기를 ‘\(look.name)’\(Hangul.toward(look.name)) 바꿨습니다","Appearance changed to “\(look.name)”"))
         }
+    }
+    /// Does something to a file and says how it went.
+    private func work(_ job: () throws -> String) {
+        do { toast(try job()) } catch { toast(t("하지 못했습니다 · ","That did not work · ") + error.localizedDescription) }
+    }
+    /// Into the app that was in use, or onto the clipboard when that is not allowed.
+    private func paste(_ text: String) {
+        NSPasteboard.general.clearContents()
+        guard NSPasteboard.general.setString(text,forType:.string) else { toast(t("복사하지 못했습니다","Could not be copied")); return }
+        // It is one of the texts kept here already, so it is no new copy.
+        watcher.skip(NSPasteboard.general.changeCount)
+        guard Reach.control else { toast(t("복사했습니다 · ⌘V로 붙여넣으세요","Copied · paste it with ⌘V")); return }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { Paster.press() }
+    }
+    private func openScripts() {
+        do { try FileManager.default.createDirectory(at:Scripts.folder,withIntermediateDirectories:true); open(Scripts.folder) }
+        catch { toast(t("폴더를 만들지 못했습니다 · ","The folder could not be made · ") + error.localizedDescription) }
+    }
+    /// Puts what helps on the clipboard and opens the page for it. The user reads it and sends it, or not.
+    private func report() {
+        copy(Log.report(model.prefs),t("버전과 오류 정보를 복사했습니다. 확인한 뒤 신고 글에 붙여넣으세요","Version and error details are copied. Read them, then paste them into the report"))
+        if let last = Log.crashes().first { NSWorkspace.shared.activateFileViewerSelecting([last]) }
+        open(ProjectLink.issues.appendingPathComponent("new"))
+    }
+    private func showWelcome() {
+        hide()
+        if welcome == nil {
+            let window = NSWindow(contentRect:CGRect(origin:.zero,size:WelcomeView.size),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+            window.title = t("처음 안내","Welcome")
+            window.isReleasedWhenClosed = false
+            welcome = window
+        }
+        welcome?.contentView = NSHostingView(rootView:WelcomeView(model:model,attempt:{ [weak self] in self?.show(); self?.model.search($0) },done:{ [weak self] in self?.welcome?.close(); self?.show() }))
+        if welcome?.isVisible != true { welcome?.center() }
+        NSApp.activate()
+        welcome?.makeKeyAndOrderFront(nil)
     }
     private func copy(_ text: String, _ done: String) {
         NSPasteboard.general.clearContents()
-        toast(NSPasteboard.general.setString(text,forType:.string) ? done : "복사하지 못했습니다")
+        toast(NSPasteboard.general.setString(text,forType:.string) ? done : t("복사하지 못했습니다","Could not be copied"))
     }
     /// By its identifier, as the list knows it: Safari runs from another place than the one it is found at.
     private static func running(_ url: URL) -> [NSRunningApplication] {
         let bundle = Bundle(url:url)?.bundleIdentifier
         return NSWorkspace.shared.runningApplications.filter { app in bundle.map { $0 == app.bundleIdentifier } ?? (app.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path) }
     }
-    private func open(_ url: URL) { if !NSWorkspace.shared.open(url) { toast("열지 못했습니다") } }
+    private func open(_ url: URL) { if !NSWorkspace.shared.open(url) { toast(t("열지 못했습니다","Could not be opened")) } }
     /// Opens an address or a question where it was worked out to go. A private window is asked of the browser as it is started.
     private func run(_ errand: Errand) {
         if let problem = errand.problem { toast(problem); return }
         let place = errand.app.isEmpty ? nil : NSWorkspace.shared.urlForApplication(withBundleIdentifier:errand.app)
-        if !errand.app.isEmpty, place == nil { toast("여는 앱을 찾지 못했습니다"); return }
+        if !errand.app.isEmpty, place == nil { toast(t("여는 앱을 찾지 못했습니다","No app was found to open it")); return }
         var note: String?
         if let text = errand.copies {
             NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.setString(text,forType:.string) else { toast("질문을 복사하지 못했습니다"); return }
-            note = "질문을 복사했습니다. ⌘V로 붙여넣으세요"
+            guard NSPasteboard.general.setString(text,forType:.string) else { toast(t("질문을 복사하지 못했습니다","The question could not be copied")); return }
+            note = t("질문을 복사했습니다. ⌘V로 붙여넣으세요","The question is copied. Paste it with ⌘V")
         }
         let how = NSWorkspace.OpenConfiguration()
         how.activates = true
         let done: (NSRunningApplication?,Error?) -> Void = { [weak self] _,problem in
-            DispatchQueue.main.async { if let text = problem.map({ "열지 못했습니다 · " + $0.localizedDescription }) ?? note { self?.toast(text) } }
+            DispatchQueue.main.async { if let text = problem.map({ t("열지 못했습니다 · ","Could not be opened · ") + $0.localizedDescription }) ?? note { self?.toast(text) } }
         }
         switch (errand.url,place) {
         case (let url?,let place?):
@@ -401,18 +502,18 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Windows
 
     private func go(_ window: Win) {
-        if window.state == .docked, !Reach.control { Reach.askControl(); toast("최소화한 창을 꺼내려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요"); return }
-        if !Reach.focus(window) { toast("‘\(window.name)’ 창은 이미 닫혔습니다") }
-        else if !Reach.control { toast("고른 창을 맨 앞에 놓으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요") }
+        if window.state == .docked, !Reach.control { Reach.askControl(); toast(t("최소화한 창을 꺼내려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring back a minimized window, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
+        if !Reach.focus(window) { toast(t("‘\(window.name)’ 창은 이미 닫혔습니다","The window “\(window.name)” has been closed")) }
+        else if !Reach.control { toast(t("고른 창을 맨 앞에 놓으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring the chosen window to the front, allow DachsRun under “\(Paster.permission)” in System Settings")) }
     }
     /// Puts a window somewhere and goes to it, or closes it.
     private func arrange(_ window: Win, _ how: Act) {
-        guard Reach.control else { Reach.askControl(); toast("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요"); return }
+        guard Reach.control else { Reach.askControl(); toast(t("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move or close windows, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
         guard let snap = how.snap else {
-            if how == .shut, !Reach.close(window) { toast("‘\(window.name)’ 창을 닫지 못했습니다") }
+            if how == .shut, !Reach.close(window) { toast(t("‘\(window.name)’ 창을 닫지 못했습니다","The window “\(window.name)” could not be closed")) }
             return
         }
-        guard Reach.focus(window) else { toast("‘\(window.name)’ 창은 이미 닫혔습니다"); return }
+        guard Reach.focus(window) else { toast(t("‘\(window.name)’ 창은 이미 닫혔습니다","The window “\(window.name)” has been closed")); return }
         // A window on its way out of the Dock takes no new place yet.
         DispatchQueue.main.asyncAfter(deadline:.now()+(window.state == .shown ? 0 : 0.6)) { [weak self] in
             if let problem = Reach.lay(Reach.element(window),snap) { self?.toast(problem) }
@@ -424,6 +525,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !carrying else { return }
         hideClips()
         Icons.forget()
+        sync.look()
         model.show()
         panel.fit(model.shown.count)
         panel.place()
@@ -446,11 +548,12 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             opened = true
             do {
                 let history = ClipHistory(vault:try Vault.open(vault.folder,service:vault.service))
-                history.failed = { [weak self] in self?.toast("복사한 것을 저장하지 못했습니다 · " + $0.localizedDescription) }
+                history.failed = { [weak self] in self?.toast(t("복사한 것을 저장하지 못했습니다 · ","Your copies could not be saved · ") + $0.localizedDescription) }
                 clips.use(history)
             } catch VaultKey.Failure.keychain(let status) {
-                clips.warning = "키체인을 열지 못했습니다(오류 \(status)). 복사한 것은 앱을 끌 때까지만 남습니다"
-            } catch { clips.warning = "기록 폴더를 열지 못했습니다. 복사한 것은 앱을 끌 때까지만 남습니다" }
+                Log.note("keychain \(status)")
+                clips.warning = t("키체인을 열지 못했습니다(오류 \(status)). 복사한 것은 앱을 끌 때까지만 남습니다","The keychain could not be opened (error \(status)). Copies are kept only until DachsRun quits")
+            } catch { clips.warning = t("기록 폴더를 열지 못했습니다. 복사한 것은 앱을 끌 때까지만 남습니다","The history folder could not be opened. Copies are kept only until DachsRun quits") }
         }
         watcher.start()
         checkBoard()
@@ -467,7 +570,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// macOS can ask before each read, or refuse. Then copies would go missing without a word.
     private func checkBoard() {
         guard #available(macOS 15.4,*) else { return }
-        let text = "macOS가 클립보드 읽기를 막고 있습니다. 시스템 설정의 개인정보 보호 및 보안에서 DachsRun을 허용하세요"
+        let text = t("macOS가 클립보드 읽기를 막고 있습니다. 시스템 설정의 개인정보 보호 및 보안에서 DachsRun을 허용하세요","macOS keeps DachsRun from reading the clipboard. Allow it under Privacy & Security in System Settings")
         if NSPasteboard.general.accessBehavior == .alwaysDeny { if clips.warning == nil { clips.warning = text } }
         else if clips.warning == text { clips.warning = nil }
     }
@@ -531,7 +634,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             carrying = false
             showWindows()
             if overview.windows.contains(where:{ $0.id == window.id }) { overview.selected = window.id }
-            overview.note = problem.map { "‘\(window.name)’ 창을 옮기지 못했습니다 · " + $0 } ?? "‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다"
+            overview.note = problem.map { t("‘\(window.name)’ 창을 옮기지 못했습니다 · ","The window “\(window.name)” could not be moved · ") + $0 } ?? t("‘\(window.name)’ 창을 \(place)\(Hangul.toward(place)) 옮겼습니다","Moved “\(window.name)” to \(place)")
         }
     }
     /// To the other display. The window keeps its place there as far as it fits.
@@ -542,7 +645,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func showSettings() {
         if settings == nil {
             let window = NSWindow(contentRect:CGRect(origin:.zero,size:SettingsView.size),styleMask:[.titled,.closable],backing:.buffered,defer:false)
-            window.title = "DachsRun 설정"
+            window.title = t("DachsRun 설정","DachsRun Settings")
             window.isReleasedWhenClosed = false
             settings = window
         }
@@ -550,10 +653,17 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.load(after:5)
         clips.access = Reach.control
         settings?.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips,held:clips.history.saved ? nil : Vault.holds(vault.folder),
-                                                                    clear:{ [weak self] in self?.clearClips() }))
+                                                                    clear:{ [weak self] in self?.clearClips() },
+                                                                    share:{ [weak self] in self?.share($0) },shared:sync.folder))
         if settings?.isVisible != true { settings?.center() }
         NSApp.activate()
         settings?.makeKeyAndOrderFront(nil)
+    }
+    /// Settings that are already in the folder are taken over. Otherwise the ones here go there.
+    private func share(_ folder: URL?) {
+        sync.folder = folder
+        guard let folder else { return }
+        if Sync.holds(folder) { sync.look() } else { sync.changed(model.prefs,after:0) }
     }
     private func toast(_ text: String) {
         toastPanel?.orderOut(nil)
@@ -590,7 +700,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.item = item
         markItem()
     }
-    private func markItem() { item?.button?.toolTip = "DachsRun" + (model.prefs.key.isOff ? "" : " · \(model.prefs.key.label)") + " · 우클릭으로 메뉴 열기" }
+    private func markItem() { item?.button?.toolTip = "DachsRun" + (model.prefs.key.isOff ? "" : " · \(model.prefs.key.label)") + t(" · 우클릭으로 메뉴 열기"," · right-click for the menu") }
     @objc private func pressItem(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         guard event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true else { toggle(); return }
@@ -600,7 +710,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         item?.menu = nil
     }
     private func makeMenu() -> NSMenu {
-        let menu = NSMenu(), help = NSMenu(title:"도움말")
+        let menu = NSMenu(), help = NSMenu(title:t("도움말","Help"))
         menu.autoenablesItems = false
         @discardableResult func add(_ title: String, _ action: Selector, _ url: URL? = nil, to target: NSMenu? = nil) -> NSMenuItem {
             let entry = (target ?? menu).addItem(withTitle:title,action:action,keyEquivalent:"")
@@ -609,34 +719,37 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return entry
         }
         if let version = model.updater.pendingVersion {
-            let notice = add("새 버전 \(version) 설치 후 재시작",#selector(installUpdate))
+            let notice = add(t("새 버전 \(version) 설치 후 재시작","Install \(version) and Restart"),#selector(installUpdate))
             notice.isEnabled = !model.updater.installing
             notice.image = NSImage(systemSymbolName:"arrow.down.circle",accessibilityDescription:nil)
             menu.addItem(.separator())
         }
-        add("검색 열기",#selector(openSearch))
-        add("열린 창 보기",#selector(openWindows))
-        add("클립보드 기록",#selector(openClips))
+        add(t("검색 열기","Open Search"),#selector(openSearch))
+        add(t("열린 창 보기","Open Windows"),#selector(openWindows))
+        add(t("클립보드 기록","Clipboard History"),#selector(openClips))
         menu.addItem(.separator())
-        add("설정…",#selector(openSettings))
+        add(t("설정…","Settings…"),#selector(openSettings))
         menu.addItem(.separator())
-        add("DachsRun 사용 설명서",#selector(openLink(_:)),ProjectLink.repository.appendingPathComponent("blob/main/README.md"),to:help)
-        add("웹사이트",#selector(openLink(_:)),ProjectLink.website,to:help)
+        add(t("DachsRun 사용 설명서","DachsRun User Guide"),#selector(openLink(_:)),ProjectLink.repository.appendingPathComponent("blob/main/README.md"),to:help)
+        add(t("웹사이트","Website"),#selector(openLink(_:)),ProjectLink.website,to:help)
         add("GitHub",#selector(openLink(_:)),ProjectLink.repository,to:help)
         help.addItem(.separator())
-        add("문제 신고 및 기능 제안",#selector(openLink(_:)),ProjectLink.issues,to:help)
-        add("후원하기",#selector(openLink(_:)),ProjectLink.sponsor,to:help)
-        menu.addItem(withTitle:"도움말",action:nil,keyEquivalent:"").submenu = help
-        add("DachsRun에 관하여",#selector(about))
-        add("업데이트 확인…",#selector(checkUpdates))
+        add(t("문제 신고 및 기능 제안","Report a Problem or Suggest a Feature"),#selector(openReport),to:help)
+        add(t("후원하기","Sponsor"),#selector(openLink(_:)),ProjectLink.sponsor,to:help)
+        add(t("처음 안내 보기","Show Welcome"),#selector(openWelcome),to:help)
+        menu.addItem(withTitle:t("도움말","Help"),action:nil,keyEquivalent:"").submenu = help
+        add(t("DachsRun에 관하여","About DachsRun"),#selector(about))
+        add(t("업데이트 확인…","Check for Updates…"),#selector(checkUpdates))
         menu.addItem(.separator())
-        add("DachsRun 종료",#selector(quit))
+        add(t("DachsRun 종료","Quit DachsRun"),#selector(quit))
         return menu
     }
     @objc private func openSearch() { show() }
     @objc private func openWindows() { showWindows() }
     @objc private func openClips() { showClips() }
     @objc private func openSettings() { showSettings() }
+    @objc private func openWelcome() { showWelcome() }
+    @objc private func openReport() { report() }
     @objc private func openLink(_ sender: NSMenuItem) { if let url = sender.representedObject as? URL { NSWorkspace.shared.open(url) } }
     @objc private func about() { AboutPanel.show() }
     @objc private func quit() { NSApp.terminate(nil) }

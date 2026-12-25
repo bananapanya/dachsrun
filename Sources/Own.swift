@@ -27,17 +27,17 @@ struct Spot: Codable, Equatable, Identifiable {
     var names = ""
     var address = ""
 
-    static let slot = "{검색어}"
+    static var slot: String { t("{검색어}","{query}") }
     /// %s is what Chrome writes in its own list of searches, so that an address from there can be used as it is.
-    private static let slots = [slot,"{query}","%s"]
+    private static let slots = ["{검색어}","{query}","%s"]
     /// To begin with. Each was seen to answer.
-    static let samples = [
-        Spot(names:"지도, 네이버 지도",address:"https://map.naver.com/p/search/" + slot),
-        Spot(names:"카카오맵",address:"https://map.kakao.com/?q=" + slot),
-        Spot(names:"네이버",address:"https://search.naver.com/search.naver?query=" + slot),
-        Spot(names:"유튜브",address:"https://www.youtube.com/results?search_query=" + slot),
-        Spot(names:"깃허브",address:"https://github.com/search?q=" + slot),
-    ]
+    static var samples: [Spot] { [
+        Spot(names:t("지도, 네이버 지도","Naver Map"),address:"https://map.naver.com/p/search/" + slot),
+        Spot(names:t("카카오맵","Kakao Map"),address:"https://map.kakao.com/?q=" + slot),
+        Spot(names:t("네이버","Naver"),address:"https://search.naver.com/search.naver?query=" + slot),
+        Spot(names:t("유튜브","YouTube"),address:"https://www.youtube.com/results?search_query=" + slot),
+        Spot(names:t("깃허브","GitHub"),address:"https://github.com/search?q=" + slot),
+    ] }
 
     var titles: [String] { Names.split(names) }
     var seeks: Bool { Self.slots.contains(where:address.contains) }
@@ -58,18 +58,18 @@ struct Spot: Codable, Equatable, Identifiable {
     }
     /// Why it cannot be used, or nil when it can.
     var problem: String? {
-        if titles.isEmpty { return "이름을 적으세요." }
-        if address.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return "주소를 적으세요." }
-        guard let one = filled("x"), let two = filled("y"), one.host?.isEmpty == false else { return "https://로 시작하는 주소나 github.com 같은 주소를 적으세요." }
+        if titles.isEmpty { return t("이름을 적으세요.","Enter a name.") }
+        if address.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { return t("주소를 적으세요.","Enter an address.") }
+        guard let one = filled("x"), let two = filled("y"), one.host?.isEmpty == false else { return t("https://로 시작하는 주소나 github.com 같은 주소를 적으세요.","Enter an address that begins with https://, or one like github.com.") }
         // What is typed must not choose the site.
-        guard one.host == two.host, one.port == two.port, one.user == two.user, one.password == two.password else { return "\(Self.slot)는 사이트 이름 뒤에 넣으세요." }
+        guard one.host == two.host, one.port == two.port, one.user == two.user, one.password == two.password else { return t("\(Self.slot)는 사이트 이름 뒤에 넣으세요.","Put \(Self.slot) after the name of the site.") }
         return nil
     }
     /// The row that opens it by its name.
     var entry: Entry? {
         guard let home, let title = titles.first else { return nil }
         let host = home.host ?? ""
-        return Entry(id:"spot:"+id,kind:.spot,title:title,detail:seeks ? host + " · 뒤에 찾을 말" : host,icon:.symbol("bookmark"),action:.open(home),
+        return Entry(id:"spot:"+id,kind:.spot,title:title,detail:seeks ? host + t(" · 뒤에 찾을 말"," · then what to look for") : host,icon:.symbol("bookmark"),action:.open(home),
                      fields:titles.map(Field.init),own:seeks ? [] : titles.map(Search.normalize))
     }
     /// The row that looks something up there: 지도 강남역. The name has to be whole, but may be typed with the wrong input source on.
@@ -81,7 +81,7 @@ struct Spot: Codable, Equatable, Identifiable {
             guard Names.forms(words[..<count].joined(separator:" ")).contains(where:own.contains) else { continue }
             let rest = String(typed[words[count].startIndex...]).trimmingCharacters(in:.whitespacesAndNewlines)
             guard let url = url(rest) else { return nil }
-            return Entry(id:"seek:"+id,kind:.web,title:"‘\(rest)’ 검색",detail:title,icon:.symbol("magnifyingglass"),action:.open(url))
+            return Entry(id:"seek:"+id,kind:.web,title:t("‘\(rest)’ 검색","Search for “\(rest)”"),detail:title,icon:.symbol("magnifyingglass"),action:.open(url))
         }
         return nil
     }
@@ -89,7 +89,9 @@ struct Spot: Codable, Equatable, Identifiable {
 
 extension Entry {
     /// Rows that can be given another name.
-    var nameable: Bool { [.app,.pane,.command].contains(kind) }
+    var nameable: Bool { [.app,.pane,.command,.script].contains(kind) }
+    /// Rows that can have a key of their own, and are remembered when they are opened.
+    var lasting: Bool { nameable || kind == .spot || kind == .snip }
     func named(_ names: [String]) -> Entry {
         guard let first = names.first else { return self }
         // The name goes beside the row, so that it is clear why it was found.
@@ -100,6 +102,6 @@ extension Preferences {
     /// The catalog with the names and places of the user.
     func own(_ found: [Entry]) -> [Entry] {
         let names = Dictionary(nicks.map { ($0.id,Names.split($0.names)) },uniquingKeysWith:+)
-        return found.map { entry in names[entry.id].map(entry.named) ?? entry } + spots.compactMap(\.entry)
+        return found.map { entry in names[entry.id].map(entry.named) ?? entry } + spots.compactMap(\.entry) + snips.compactMap(\.entry)
     }
 }

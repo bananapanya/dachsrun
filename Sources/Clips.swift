@@ -32,6 +32,7 @@ final class ClipModel: ObservableObject {
     /// Tells the watcher of a change this app made itself.
     var wrote: (Int) -> Void = { _ in }
     var openSettings: () -> Void = {}
+    var say: (String) -> Void = { _ in }
     var enable: () -> Void = {}
 
     init(history: ClipHistory, board: NSPasteboard) {
@@ -126,6 +127,7 @@ final class ClipModel: ObservableObject {
     func step(_ delta: Int) {
         guard let index = shown.firstIndex(where:{ $0.id == selected }) else { selected = shown.first?.id; return }
         selected = shown[min(shown.count-1,max(0,index+delta))].id
+        if let clip = chosen { say(clip.brief + (clip.pinned ? t(", 고정",", pinned") : "") + ", " + t("\(shown.count)개 중 \((shown.firstIndex(of:clip) ?? 0)+1)번째","\((shown.firstIndex(of:clip) ?? 0)+1) of \(shown.count)")) }
     }
     func pin() {
         guard let clip = chosen else { return }
@@ -146,7 +148,7 @@ final class ClipModel: ObservableObject {
     private func put(_ clip: Clip, plain: Bool) -> Bool {
         // Without formatting an image is still an image.
         guard let payload = history.payload(clip), let change = Board.write(clip,payload,plain:plain && clip.kind != .image,to:board) else {
-            toast(clip.kind == .file ? "파일이 옮겨졌거나 지워졌습니다" : "이 기록을 읽지 못했습니다")
+            toast(clip.kind == .file ? t("파일이 옮겨졌거나 지워졌습니다","The file was moved or deleted") : t("이 기록을 읽지 못했습니다","This copy could not be read"))
             return false
         }
         wrote(change)
@@ -158,12 +160,12 @@ final class ClipModel: ObservableObject {
     func paste(_ index: Int? = nil, plain: Bool = false) {
         guard let clip = index.map({ shown.indices.contains($0) ? shown[$0] : nil }) ?? chosen, put(clip,plain:plain) else { return }
         close()
-        if access { press() } else { toast("복사했습니다 · ⌘V로 붙여넣으세요") }
+        if access { press() } else { toast(t("복사했습니다 · ⌘V로 붙여넣으세요","Copied · paste it with ⌘V")) }
     }
     func copy() {
         guard let clip = chosen, put(clip,plain:false) else { return }
         close()
-        toast("복사했습니다")
+        toast(t("복사했습니다","Copied"))
     }
 
     /// True when the key was used. Marked says that letters are selected in the field.
@@ -224,7 +226,7 @@ final class ClipPanel: NSPanel {
     init(_ model: ClipModel, interactive: Bool = true) {
         self.interactive = interactive
         super.init(contentRect:CGRect(origin:.zero,size:ClipView.size),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-        title = "DachsRun 클립보드 기록"
+        title = t("DachsRun 클립보드 기록","DachsRun Clipboard History")
         isFloatingPanel = true
         isOpaque = false
         isReleasedWhenClosed = false
@@ -264,7 +266,7 @@ struct ClipRow: View {
             }.frame(width:26,height:26)
             Marked(text:clip.brief,query:model.query,chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength:4)
-            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityLabel("고정") }
+            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityLabel(t("고정","Pinned")) }
             if index < 9 {
                 Text("⌘\(index+1)").font(Theme.font(11)).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityHidden(true)
             }
@@ -293,7 +295,7 @@ struct ClipView: View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"doc.on.clipboard").font(.system(size:18,weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:"복사한 것 찾기",label:"클립보드 기록 검색",size:21,focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:t("복사한 것 찾기","Search what you copied"),label:t("클립보드 기록 검색","Search the clipboard history"),size:21,focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
                 ClearButton(shown:!model.text.isEmpty) { model.search("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
@@ -307,23 +309,23 @@ struct ClipView: View {
                         preview(clip).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
                 } else {
-                    words(model.count == 0 ? "아직 복사한 것이 없습니다" : "찾은 것이 없습니다",model.count == 0 ? "지금부터 복사하는 글, 링크, 이미지, 파일이 여기에 모입니다." : "초성으로도, 한/영을 잘못 두고 쳐도 찾습니다.")
+                    words(model.count == 0 ? t("아직 복사한 것이 없습니다","Nothing copied yet") : t("찾은 것이 없습니다","Nothing found"),model.count == 0 ? t("지금부터 복사하는 글, 링크, 이미지, 파일이 여기에 모입니다.","Text, links, images and files you copy from now on are kept here.") : t("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다.","Try fewer letters or another word."))
                 }
             }.frame(height:Self.body)
             Rule()
             HStack(spacing:14) {
-                if !model.on { hint("↩","기록 켜기") }
+                if !model.on { hint("↩",t("기록 켜기","Turn On History")) }
                 else if let warning = model.warning { Text(warning).font(Theme.font(11)).foregroundStyle(Color.orange).lineLimit(1) }
                 else if model.chosen != nil {
-                    hint("↩",model.access ? "붙여넣기" : "복사")
-                    if model.access { hint("⇧↩","서식 없이") }
-                    hint("⌘C","복사만")
-                    hint("⌘P","고정")
-                    hint("⌘⌫","지우기")
+                    hint("↩",model.access ? t("붙여넣기","Paste") : t("복사","Copy"))
+                    if model.access { hint("⇧↩",t("서식 없이","Without formatting")) }
+                    hint("⌘C",t("복사만","Copy only"))
+                    hint("⌘P",t("고정","Pin"))
+                    hint("⌘⌫",t("지우기","Delete"))
                 }
                 Spacer()
-                if model.on, model.count > 0 { Text("\(model.count.formatted())개").font(Theme.font(11)).foregroundStyle(Color.muted) }
-                Button { model.close(); model.openSettings() } label: { hint("⌘,","설정") }.buttonStyle(.plain)
+                if model.on, model.count > 0 { Text(t("\(model.count.formatted())개","\(model.count.formatted()) \(model.count == 1 ? "item" : "items")")).font(Theme.font(11)).foregroundStyle(Color.muted) }
+                Button { model.close(); model.openSettings() } label: { hint("⌘,",t("설정","Settings")) }.buttonStyle(.plain)
             }.padding(.horizontal,18).frame(height:Self.foot)
         }
         .frame(width:Self.size.width,height:Self.size.height)
@@ -372,19 +374,19 @@ struct ClipView: View {
     /// Where it came from, when, and how much it is.
     static func about(_ clip: Clip, now: Date = Date()) -> String {
         let passed = now.timeIntervalSince(clip.used), ago: String
-        if passed < 60 { ago = "방금" }
-        else if passed < 3600 { ago = "\(Int(passed/60))분 전" }
-        else if passed < 86400 { ago = "\(Int(passed/3600))시간 전" }
-        else { ago = "\(Int(passed/86400))일 전" }
-        return ([clip.kind.name,clip.app,ago,clip.size].compactMap { $0 } + (clip.pinned ? ["고정"] : [])).joined(separator:" · ")
+        if passed < 60 { ago = t("방금","Just now") }
+        else if passed < 3600 { ago = t("\(Int(passed/60))분 전","\(Int(passed/60)) min ago") }
+        else if passed < 86400 { ago = t("\(Int(passed/3600))시간 전","\(Int(passed/3600)) h ago") }
+        else { ago = t("\(Int(passed/86400))일 전","\(Int(passed/86400)) d ago") }
+        return ([clip.kind.name,clip.app,ago,clip.size].compactMap { $0 } + (clip.pinned ? [t("고정","Pinned")] : [])).joined(separator:" · ")
     }
     private var off: some View {
         VStack(spacing:10) {
             Image(systemName:"doc.on.clipboard").font(.system(size:30)).foregroundStyle(Color.muted).accessibilityHidden(true)
-            Text("클립보드 기록이 꺼져 있습니다").font(Theme.font(15,.semibold))
-            Text("켜면 복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다.\n암호 앱에서 복사한 것은 남기지 않고, 아무것도 밖으로 보내지 않습니다.")
+            Text(t("클립보드 기록이 꺼져 있습니다","Clipboard history is off")).font(Theme.font(15,.semibold))
+            Text(t("켜면 복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다.\n암호 앱에서 복사한 것은 남기지 않고, 아무것도 밖으로 보내지 않습니다.","When it is on, the text, links, images and files you copy are kept on this Mac, encrypted.\nWhat you copy from a password app is not kept, and nothing is sent anywhere."))
                 .font(Theme.font(12)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-            Button("기록 켜기") { model.enable() }.padding(.top,4)
+            Button(t("기록 켜기","Turn On History")) { model.enable() }.padding(.top,4)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     private func words(_ title: String, _ more: String) -> some View {
