@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// What can be done with a row, or with the list. Every one but opening has a key that can be changed.
 enum Act: String, CaseIterable {
-    case open, fold, reveal, look, copy, path, with, rename, move, trash, secret, other, left, right, full, shut, quit, nick, hot, menu, settings
+    case open, fold, reveal, look, copy, path, with, rename, move, trash, secret, other, left, right, full, shut, quit, nick, hot, unlearn, menu, settings
     /// ↩ opens, and → and ← unfold and fold.
     static let editable = allCases.filter { ![.open,.fold].contains($0) }
 
@@ -28,6 +28,7 @@ enum Act: String, CaseIterable {
         case .quit: return t("앱 종료","Quit App")
         case .nick: return t("별명 짓기","Add Alias")
         case .hot: return t("전역 단축키 정하기","Set a Global Hotkey")
+        case .unlearn: return t("자주 여는 항목에서 빼기","Forget How Often I Open This")
         case .menu: return t("동작 메뉴","Actions Menu")
         case .settings: return t("설정","Settings")
         }
@@ -53,8 +54,26 @@ enum Act: String, CaseIterable {
         case .quit: return "xmark.circle"
         case .nick: return "character.cursor.ibeam"
         case .hot: return "command"
+        case .unlearn: return "clock.arrow.circlepath"
         case .menu: return "ellipsis.circle"
         case .settings: return "gearshape"
+        }
+    }
+    /// Other words for it, by which it is found among the acts.
+    var others: [String] {
+        switch self {
+        case .reveal: return ["파인더","위치","폴더 열기","Reveal"]
+        case .look: return ["미리보기","Preview"]
+        case .trash: return ["삭제","지우기","Delete"]
+        case .move: return ["이동"]
+        case .rename: return ["이름 변경"]
+        case .left: return ["왼쪽으로","Left Half"]
+        case .right: return ["오른쪽으로","Right Half"]
+        case .full: return ["최대화","전체","Maximize"]
+        case .quit: return ["끄기","Quit"]
+        case .hot: return ["핫키","Shortcut"]
+        case .unlearn: return ["기록 지우기","잊기","Remove"]
+        default: return []
         }
     }
     /// Where a window is put, for the acts that put it somewhere.
@@ -71,7 +90,7 @@ enum Act: String, CaseIterable {
         case .secret: return Shortcut(code:kVK_Return,flags:cmdKey | shiftKey)
         case .other: return Shortcut(code:kVK_Return,flags:cmdKey | optionKey)
         // Finder's ⌘⌫ for the Trash empties the search field here.
-        case .fold, .with, .rename, .move, .trash, .left, .right, .full, .shut, .quit, .nick, .hot: return .off
+        case .fold, .with, .rename, .move, .trash, .left, .right, .full, .shut, .quit, .nick, .hot, .unlearn: return .off
         case .menu: return Shortcut(code:kVK_ANSI_K,flags:cmdKey)
         case .settings: return Shortcut(code:kVK_ANSI_Comma,flags:cmdKey)
         }
@@ -145,7 +164,7 @@ extension Shortcut {
         if flags == cmdKey && [kVK_ANSI_A,kVK_ANSI_V,kVK_ANSI_X,kVK_ANSI_Z,kVK_Delete].contains(code) || flags == cmdKey | shiftKey && code == kVK_ANSI_Z {
             return t("입력란에서 글을 고칠 때 쓰는 키입니다.","This key edits text in the search field.")
         }
-        if flags == controlKey, [kVK_ANSI_N,kVK_ANSI_P].contains(code) { return t("목록에서 고를 때 쓰는 키입니다.","This key moves through the list.") }
+        if flags == controlKey && [kVK_ANSI_N,kVK_ANSI_P].contains(code) || flags == cmdKey && [kVK_UpArrow,kVK_DownArrow].contains(code) { return t("목록에서 고를 때 쓰는 키입니다.","This key moves through the list.") }
         return nil
     }
 }

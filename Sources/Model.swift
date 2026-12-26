@@ -10,7 +10,9 @@ final class RunModel: ObservableObject {
     @Published private(set) var query = Query("")
     @Published var selected = 0
     /// The acts of the chosen row, while they are shown in its place.
-    @Published private(set) var menu: [Act]?
+    @Published private(set) var menu: [Act]? { didSet { if menu == nil, !sift.isEmpty { sift = "" } } }
+    /// What was typed to find one of them.
+    @Published private(set) var sift = ""
     @Published var picked = 0
     /// The page the settings show.
     @Published var pane = Pane.general
@@ -52,6 +54,12 @@ final class RunModel: ObservableObject {
     private var windowsTurn = 0
     /// The apps that were folded or unfolded by hand since the search opened.
     private var turned = [String:Bool]()
+    /// What was typed when the search closed before anything was opened, and when that was. Kept in memory only.
+    private var left: (text: String, at: Date)?
+    /// Whether the text came back by itself, so that the next letter takes its place.
+    private(set) var returned = false
+    /// How long it comes back.
+    static let returns = 60.0
 
     var close: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -87,22 +95,53 @@ final class RunModel: ObservableObject {
 
     // MARK: - The list
 
-    func show() {
+    func show(_ now: Date = Date()) {
+        let back = left.flatMap { (0..<Self.returns).contains(now.timeIntervalSince($0.at)) ? $0.text : nil } ?? ""
         text = ""
         forget()
         turned = [:]
         open = readOpen()
         gather()
+        text = back
+        returned = !back.isEmpty
+        readRooms()
+        refresh()
+        if returned { seek(); seekTabs(); seekWord() }
+        load()
+    }
+    private func readRooms(near: Bool = false) {
         let turn = windowsTurn
         readWindows { [weak self] found in
             guard let self, self.windowsTurn == turn, found != self.windows else { return }
             self.windows = found
-            self.relist()
+            self.relist(near:near)
         }
-        refresh()
-        load()
+    }
+    /// Reads again what is open, after something was closed from the list. The choice stays where it was, for the next one.
+    func reread() {
+        open = readOpen()
+        gather()
+        relist(near:true)
+        readRooms(near:true)
+    }
+    /// What the field shows: the search, or what is looked for among the acts while they are shown.
+    var typed: String { menu == nil ? text : sift }
+    func type(_ typed: String) {
+        guard menu != nil, let entry = chosen else { search(typed); return }
+        guard typed != sift else { return }
+        let query = Query(typed)
+        var found = [(act: Act, score: Double, place: Int)]()
+        for (place,act) in acts(entry).enumerated() {
+            let fields = ([name(act,entry)] + act.others).map { Field($0) }
+            if let score = query.isEmpty ? 0 : Rank.score(query,fields) { found.append((act,score,place)) }
+        }
+        menu = found.sorted { $0.score != $1.score ? $0.score > $1.score : $0.place < $1.place }.map(\.act)
+        sift = typed
+        picked = 0
+        say(spoken,0.8)
     }
     func search(_ typed: String) {
+        returned = false
         guard typed != text else { return }
         text = typed
         refresh()
@@ -114,7 +153,10 @@ final class RunModel: ObservableObject {
     }
     /// The chosen row as it is read aloud: what it is, and which one of how many.
     var spoken: String {
-        if let menu, let entry = chosen, menu.indices.contains(picked) { return name(menu[picked],entry) + ", " + t("\(menu.count)개 중 \(picked+1)번째","\(picked+1) of \(menu.count)") }
+        if let menu, let entry = chosen {
+            guard menu.indices.contains(picked) else { return t("결과 없음","No results") }
+            return name(menu[picked],entry) + ", " + t("\(menu.count)개 중 \(picked+1)번째","\(picked+1) of \(menu.count)")
+        }
         guard let entry = chosen else { return text.isEmpty ? "" : t("결과 없음","No results") }
         return [entry.title,entry.detail,isOpen(entry) ? t("열려 있음","Open") : "",t("\(shown.count)개 중 \(selected+1)번째","\(selected+1) of \(shown.count)")].filter { !$0.isEmpty }.joined(separator:", ")
     }
@@ -173,6 +215,7 @@ final class RunModel: ObservableObject {
     }
     /// The names of tabs and windows are not kept once the search is closed.
     func forget() {
+        left = text.isEmpty ? nil : (text,Date())
         tabsTurn += 1
         tabsRead = false
         tabs = []
@@ -240,13 +283,15 @@ final class RunModel: ObservableObject {
     }
     /// A row that was chosen by hand stays chosen when the list is made again under it, and so do the acts on show.
     /// The first row was chosen by nobody, so whatever comes first takes its place.
-    private func relist() {
-        let kept = selected > 0 || menu != nil ? chosen : nil, acts = menu, act = picked
+    /// Near keeps the place when the row itself is gone.
+    private func relist(near: Bool = false) {
+        let kept = selected > 0 || menu != nil ? chosen : nil, acts = menu, act = picked, typed = sift, last = selected
         refresh()
+        if near { selected = max(0,min(last,shown.count-1)) }
         // A tab is numbered anew each time they are read, so it is known by what it opens.
         guard let kept, let place = shown.firstIndex(where:{ kept.kind == .tab ? $0.action == kept.action : $0.id == kept.id }) else { return }
         selected = place
-        if let acts { menu = acts; picked = act }
+        if let acts { menu = acts; sift = typed; picked = act }
     }
     private func refresh() {
         query = Query(text)
@@ -331,6 +376,12 @@ final class RunModel: ObservableObject {
 
     var chosen: Entry? { shown.indices.contains(selected) ? shown[selected] : nil }
     func acts(_ entry: Entry) -> [Act] {
+        var all = plain(entry)
+        // Quitting stays the last one.
+        if prefs.learns, habits.knows(entry.id) { all.insert(.unlearn,at:all.last == .quit ? all.count-1 : all.count) }
+        return all
+    }
+    private func plain(_ entry: Entry) -> [Act] {
         switch entry.action {
         case .app(let url): return entry.acts(running:running(url),folds:folds(entry))
         // While private windows are the usual ones, the same key opens an ordinary one, whatever the browser.
@@ -353,10 +404,13 @@ final class RunModel: ObservableObject {
         if act == .secret { return t("일반 창에서 " + verb,verb + " in a Normal Window") }
         return asked ? t("웹에서 " + verb,verb + " on the Web") : verb
     }
-    func step(_ delta: Int) {
-        if let menu { picked = (picked+delta+menu.count)%menu.count; say(spoken,0); return }
-        guard !shown.isEmpty else { return }
-        selected = (selected+delta+shown.count)%shown.count
+    /// One step goes around the ends. A held key and a step of several rows stop there.
+    func step(_ delta: Int, held: Bool = false) {
+        let count = menu?.count ?? shown.count, from = menu == nil ? selected : picked
+        guard count > 0 else { return }
+        let to = held || abs(delta) > 1 ? max(0,min(count-1,from+delta)) : (from+delta+count)%count
+        guard to != from else { return }
+        if menu == nil { selected = to } else { picked = to }
         say(spoken,0)
     }
     func run(_ index: Int? = nil, as how: Act = .open) {
@@ -366,6 +420,7 @@ final class RunModel: ObservableObject {
         // A setting has no place in Finder, and a sum nothing to look at.
         guard acts(entry).contains(how) else { return }
         if how == .fold { fold(entry); return }
+        if how == .unlearn { unlearn(entry); return }
         // Sums, files and what is looked up on the web are not kept, nor a place that is opened in a private window.
         if prefs.learns, how == .open, entry.lasting, entry.kind != .spot || !prefs.secret {
             habits.note(entry.id,text)
@@ -374,7 +429,11 @@ final class RunModel: ObservableObject {
         menu = nil
         // The rest is typed after it.
         if case .type(let start) = entry.action, how == .open { search(start); return }
+        // Among all that is open, one is often closed after another.
+        if text.isEmpty, how == .quit || how == .shut { act(entry,how); return }
         close()
+        // It led somewhere, so the next search begins anew.
+        left = nil
         act(entry,how)
     }
     /// What the key of one entry opens. Nil when it is no longer there.
@@ -437,6 +496,13 @@ final class RunModel: ObservableObject {
         prefs.snips.append(snip)
         naming = snip.id
     }
+    /// Only this one. What was typed for it finds something else first again.
+    private func unlearn(_ entry: Entry) {
+        habits.forget(entry.id)
+        habits.save(store)
+        menu = nil
+        relist(near:true)
+    }
     func forgetHabits() {
         habits = Habits()
         habits.save(store)
@@ -459,14 +525,19 @@ final class RunModel: ObservableObject {
         guard !composing else { return false }
         if held == .control {
             switch code {
-            case kVK_ANSI_N: step(1); return true
-            case kVK_ANSI_P: step(-1); return true
+            case kVK_ANSI_N: step(1,held:repeated); return true
+            case kVK_ANSI_P: step(-1,held:repeated); return true
             default: return false
             }
         }
         switch (code,held) {
-        case (kVK_DownArrow,[]), (kVK_Tab,[]): step(1)
-        case (kVK_UpArrow,[]), (kVK_Tab,.shift): step(-1)
+        case (kVK_DownArrow,[]), (kVK_Tab,[]): step(1,held:repeated)
+        case (kVK_UpArrow,[]), (kVK_Tab,.shift): step(-1,held:repeated)
+        // As in the clipboard history.
+        case (kVK_PageDown,[]): step(most)
+        case (kVK_PageUp,[]): step(-most)
+        case (kVK_UpArrow,.command), (kVK_Home,[]): step(-max(2,shown.count))
+        case (kVK_DownArrow,.command), (kVK_End,[]): step(max(2,shown.count))
         // At the end of the text → has nowhere to go, so it opens the row.
         case (kVK_RightArrow,[]):
             guard menu == nil, ended, let entry = chosen, folds(entry), !unfolded(entry) else { return false }
@@ -477,8 +548,8 @@ final class RunModel: ObservableObject {
             fold(entry)
         case (kVK_Return,[]), (kVK_ANSI_KeypadEnter,[]):
             guard !repeated else { break }
-            if let menu { run(as:menu[picked]) } else { run() }
-        case (kVK_Escape,[]): if menu != nil { menu = nil } else if text.isEmpty { close() } else { search("") }
+            if let menu { if menu.indices.contains(picked) { run(as:menu[picked]) } } else { run() }
+        case (kVK_Escape,[]): if menu != nil { if sift.isEmpty { menu = nil } else { type("") } } else if text.isEmpty { close() } else { search("") }
         default: return false
         }
         return true

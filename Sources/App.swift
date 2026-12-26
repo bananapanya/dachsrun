@@ -42,9 +42,14 @@ final class RunPanel: NSPanel {
         let top = min(area.maxY-20,max(wanted,area.minY+full+20))
         setFrameTopLeftPoint(CGPoint(x:round(area.midX-frame.width/2),y:round(top)))
     }
-    func focusSearch() {
+    /// Marks what came back from the last time, so that typing begins anew and ↩ or → goes on with it.
+    func focusSearch(marking: Bool = false) {
         func find(_ view: NSView) -> FindField? { view as? FindField ?? view.subviews.lazy.compactMap(find).first }
-        if let contentView, let field = find(contentView), field.currentEditor() == nil { makeFirstResponder(field) }
+        guard let contentView, let field = find(contentView) else { return }
+        // The field has the text once the view was laid out.
+        if marking { contentView.layoutSubtreeIfNeeded() }
+        if field.currentEditor() == nil { makeFirstResponder(field) }
+        if marking { field.currentEditor()?.selectAll(nil) }
     }
 }
 
@@ -133,6 +138,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var updateDot: UpdateDot?
     private var idle: Timer?
     private var carrying = false
+    /// The app in front, when it was asked to quit from the open list, and when that was.
+    private var leaving: (apps: [NSRunningApplication], at: Date)?
     /// Scripts and files that are still being worked on.
     private var jobs = 0
 
@@ -245,6 +252,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return self.model.key(Int(event.keyCode),event.modifierFlags,composing:editor?.hasMarkedText() == true,repeated:event.isARepeat,
                                   marked:range.length > 0,ended:range.length == 0 && range.location >= (editor?.string.utf16.count ?? 0)) ? nil : event
         }
+        NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in self?.reread() }
         NSApp.appearance = model.prefs.look.appearance
         makeItem()
         installKey()
@@ -385,6 +393,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case (.trash,let url?): work(t("휴지통에 넣는 중…","Moving to the Trash…")) { try FileManager.default.trashItem(at:url,resultingItemURL:nil); return t("‘\(entry.title)’ 휴지통에 넣었습니다","“\(entry.title)” is in the Trash") }
             case (.quit,let url?):
                 let open = Self.running(url)
+                leaving = panel.isVisible && open.contains(where:\.isActive) ? (open,Date()) : nil
                 // The app may still ask about what is not saved, and stay.
                 toast(!open.isEmpty && !open.map({ $0.terminate() }).contains(false) ? t("‘\(entry.title)’에 종료를 요청했습니다","Asked “\(entry.title)” to quit") : t("‘\(entry.title)’ 종료하지 못했습니다","“\(entry.title)” could not be quit"))
             case (.copy,let url?):
@@ -594,9 +603,11 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// Puts a window somewhere and goes to it, or closes it.
     private func arrange(_ window: Win, _ how: Act) {
-        guard Reach.control else { Reach.askControl(); toast(t("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move or close windows, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
+        guard Reach.control else { hide(); Reach.askControl(); toast(t("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move or close windows, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
         guard let snap = how.snap else {
             if how == .shut, !Reach.close(window) { toast(t("‘\(window.name)’ 창을 닫지 못했습니다","The window “\(window.name)” could not be closed")) }
+            // One that asks whether to save is still there after that, and stays in the list.
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.4) { [weak self] in self?.reread() }
             return
         }
         guard Reach.focus(window) else { toast(t("‘\(window.name)’ 창은 이미 닫혔습니다","The window “\(window.name)” has been closed")); return }
@@ -617,10 +628,23 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.place()
         look.close()
         panel.makeKeyAndOrderFront(nil)
-        DispatchQueue.main.async { [weak self] in self?.panel.focusSearch() }
+        DispatchQueue.main.async { [weak self] in guard let self else { return }; self.panel.focusSearch(marking:self.model.returned) }
     }
+    private func reread() { if panel.isVisible { model.reread() } }
     private func hide() { if panel.isVisible { panel.orderOut(nil); model.forget() } }
-    func windowDidResignKey(_ notification: Notification) { if notification.object as? NSWindow === panel { hide() }
+    /// When the app in front quits, macOS gives the keys to the next one. If that was asked for here, the list takes them back.
+    private func loseKeys() {
+        guard let leaving, Date().timeIntervalSince(leaving.at) < 5 else { hide(); return }
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.15) { [weak self] in
+            guard let self, self.panel.isVisible, !self.panel.isKeyWindow else { return }
+            // One that is still there has something to ask, and any other change was made by the user.
+            guard leaving.apps.allSatisfy(\.isTerminated) else { self.hide(); return }
+            self.leaving = nil
+            self.panel.makeKeyAndOrderFront(nil)
+            self.panel.focusSearch()
+        }
+    }
+    func windowDidResignKey(_ notification: Notification) { if notification.object as? NSWindow === panel { loseKeys() }
         if notification.object as? NSWindow === spread { hideWindows() }
         if notification.object as? NSWindow === clipPanel { hideClips() }
     }

@@ -263,6 +263,13 @@ enum Checks {
         again.prefs.learns = false
         check(first("ㅅㅈ",again) == before,"nothing learned while that is off")
         again.prefs.learns = true
+        // One of them alone.
+        let one = again.shown.first { $0.title == "시스템 설정" }!, other = again.shown.first { $0.title != "시스템 설정" && $0.lasting }!
+        check(again.acts(one).last == .unlearn && !again.acts(other).contains(.unlearn),"only what was learned can be forgotten")
+        again.search("메모"); again.run(); again.search("ㅅㅈ"); again.toggleMenu(); again.type("빼기")
+        var shut = 0; again.close = { shut += 1 }
+        check(again.menu == [.unlearn] && again.key(kVK_Return,[]) && shut == 0 && again.menu == nil && first("ㅅㅈ",again) == before && !again.habits.knows(one.id) && again.habits.knows("app:com.apple.Notes"),"one entry can be forgotten without the rest")
+        check(!Habits.load(store).knows(one.id),"for good")
         again.forgetHabits()
         check(again.habits.isEmpty && store.data(forKey:"habits") == nil && first("ㅅㅈ",again) == before,"habits can be erased")
     }
@@ -291,6 +298,23 @@ enum Checks {
         check(Shortcut.standard.refusal == nil && Shortcut.standard.label == "⌥Space" && Shortcut(code:kVK_ANSI_A,flags:optionKey).refusal != nil,"which keys may open the search")
         let old = try! JSONDecoder().decode(Preferences.self,from:Data(#"{"engine":"altavista","learns":false}"#.utf8))
         check(old.engine == .google && !old.learns && old.key == .standard,"an unknown setting leaves the rest")
+        // A held key stops at the ends, and so does a step of a page.
+        model.search("ㅅㅈ")
+        let last = model.shown.count-1
+        check(last > 1 && model.key(kVK_UpArrow,[],repeated:true) && model.selected == 0 && model.key(kVK_DownArrow,.command) && model.selected == last && model.key(kVK_DownArrow,[],repeated:true) && model.selected == last,"a held arrow stops at the end")
+        check(model.key(kVK_UpArrow,.command) && model.selected == 0 && model.key(kVK_PageDown,[]) && model.selected == min(last,model.prefs.rows) && model.key(kVK_PageUp,[]) && model.selected == 0
+              && model.key(kVK_End,[]) && model.selected == last && model.key(kVK_Home,[]) && model.selected == 0 && model.key(kVK_DownArrow,[]) && model.selected == 1,"first, last and a page at a time")
+        // What was typed comes back when the search closed on its own, but not once something was opened.
+        model.search("와이파이"); model.forget(); model.show()
+        check(model.text == "와이파이" && model.returned && model.shown.first?.title == "Wi‑Fi","a search that was cut short comes back")
+        model.search("와이파"); check(!model.returned,"typing goes on from there")
+        model.forget(); model.show(Date()+RunModel.returns+1)
+        check(model.text.isEmpty && !model.returned,"but not after a while")
+        model.close = { closed += 1; model.forget() }
+        model.search("와이파이"); model.run(); model.show()
+        check(model.text.isEmpty,"nor after something was opened")
+        model.search("와이파이"); _ = model.key(kVK_Escape,[]); _ = model.key(kVK_Escape,[]); model.show()
+        check(model.text.isEmpty,"nor after esc")
         model.search("ㅅㅈ"); model.selected = 1
         let kept = model.shown[1].id
         model.use(Demo.catalog().reversed())
@@ -311,6 +335,21 @@ enum Checks {
         model.search("")
         RunLoop.main.run(until:Date()+0.1)
         check(editor.string.isEmpty,"esc empties the field")
+        // The acts have the field while they are shown.
+        model.search("메모"); model.toggleMenu()
+        RunLoop.main.run(until:Date()+0.1)
+        check(editor.string.isEmpty,"the field is free for the name of an act")
+        editor.insertText("복사",replacementRange:editor.selectedRange())
+        check(model.menu == [.copy,.path] && model.text == "메모","which is typed there")
+        _ = model.key(kVK_Escape,[]); _ = model.key(kVK_Escape,[])
+        RunLoop.main.run(until:Date()+0.1)
+        check(editor.string == "메모" && editor.selectedRange() == NSRange(location:2,length:0),"and the search is back after it, to be typed on")
+        model.forget(); model.show(); panel.focusSearch(marking:model.returned)
+        check(editor.string == "메모" && editor.selectedRange() == NSRange(location:0,length:2),"what came back is marked, so that typing replaces it")
+        editor.insertText("계",replacementRange:editor.selectedRange())
+        check(model.text == "계","as it does")
+        model.search("타이머 "); RunLoop.main.run(until:Date()+0.1); panel.focusSearch(marking:model.returned)
+        check(editor.selectedRange() == NSRange(location:4,length:0),"what is put there to be gone on with is not")
         panel.fit(3)
         let top = panel.frame.maxY
         panel.fit(8)
@@ -825,6 +864,19 @@ enum Checks {
         model.run()
         check(acted.last! == ("window:13",.open) && shut == 1 && model.habits.isEmpty,"↩ goes to the window, and nothing of it is kept")
         check(model.acts(model.shown[2]) == [.open,.left,.right,.full,.shut] && model.acts(model.shown[3]) == [.open] && model.name(.open,model.shown[2]) == "창으로 이동","what can be done with a window here, and with one on another desktop")
+        // One closed after another, with the choice staying in place.
+        var some = Demo.windows(), apps = ["com.google.Chrome","com.microsoft.VSCode","com.apple.Notes"]
+        model.readWindows = { answer = $0; $0(some) }; model.readOpen = { apps.map { OpenApp(bundle:$0) } }
+        model.show(); shut = 0; model.selected = 2
+        model.run(as:.shut)
+        check(acted.last! == ("window:11",.shut) && shut == 0,"closing a window leaves the list open")
+        some.removeFirst(); model.reread()
+        check(model.shown.map(\.id) == [chrome,code,"window:12","window:13","app:com.apple.Notes"] && model.selected == 2,"and the next one is chosen")
+        model.selected = 4; apps.removeLast(); model.reread()
+        check(model.selected == 3 && model.chosen?.id == "window:13","or the one before, at the end")
+        model.running = { _ in true }; model.search("크롬"); model.run(as:.quit)
+        check(acted.last! == (chrome,.quit) && shut == 1,"after a search it closes as before")
+        model.running = { _ in false }; some = Demo.windows(); apps.append("com.apple.Notes")
         let late = answer
         model.show(); model.forget(); late?(later)
         check(model.windows.isEmpty && !model.shown.contains { $0.kind == .window },"an answer from before is dropped, and no name of a window is left")
@@ -1025,6 +1077,21 @@ enum Checks {
         check(model.key(kVK_ANSI_K,.command) && model.menu?.last == .quit && model.key(kVK_ANSI_K,.command) && model.menu == nil,"an open app can be quit, and ⌘K closes again")
         model.toggleMenu(); _ = model.key(kVK_DownArrow,[])
         check(model.key(kVK_Return,[]) && acted.last! == ("메모",.reveal) && model.menu == nil && closed == 1,"↩ does the chosen act")
+        // Letters look among the acts, and leave the search as it was.
+        model.toggleMenu(); model.type("ㅂㅅ")
+        check(model.menu == [.copy,.path] && model.typed == "ㅂㅅ" && model.text == "메모" && model.picked == 0,"letters find an act")
+        model.type("rudfh")
+        check(model.menu == [.path],"with the other input source on as well")
+        model.type("끄기")
+        check(model.menu == [.quit],"and by another word for it")
+        let before = acted.count
+        model.type("없는 동작")
+        check(model.menu == [] && model.key(kVK_Return,[]) && model.key(kVK_DownArrow,[]) && acted.count == before && model.spoken == "결과 없음","no act by that name does nothing")
+        model.use(Demo.catalog())
+        check(model.menu == [] && model.typed == "없는 동작","what is typed there stays when apps are read again")
+        check(model.key(kVK_Escape,[]) && model.menu?.count == 7 && model.typed.isEmpty && model.key(kVK_Escape,[]) && model.menu == nil && model.typed == "메모","esc clears that, then goes back")
+        model.toggleMenu(); model.type("경로")
+        check(model.key(kVK_Return,[]) && acted.last! == ("메모",.path) && model.menu == nil && model.sift.isEmpty,"↩ does the act that was found")
         model.toggleMenu(); model.search("메")
         check(model.menu == nil,"typing puts the list back")
         model.search("메모")
@@ -1048,8 +1115,8 @@ enum Checks {
         check(model.prefs.keys.count == 1 && model.key(kVK_ANSI_KeypadEnter,.command) && !model.key(kVK_ANSI_K,.command) && model.menu == nil,"a key can be switched off")
         check(Act.editable.map { $0.standard }.filter { !$0.isOff }.map(\.label) == ["⌘↩","⌘Y","⌘C","⌥⌘C","⇧⌘↩","⌥⌘↩","⌘K","⌘,"],"the usual keys")
         let taken = Preferences().taken(besides:.look)
-        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 16+5,"the usual keys get along")
-        for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),
+        check(Act.editable.allSatisfy { $0.standard.listRefusal(Preferences().taken(besides:$0)) == nil } && !taken.contains { $0.0 == Act.look.name } && taken.count == 17+5,"the usual keys get along")
+        for key in [Shortcut(code:kVK_ANSI_A,flags:cmdKey),Shortcut(code:kVK_ANSI_Z,flags:cmdKey | shiftKey),Shortcut(code:kVK_ANSI_3,flags:cmdKey),Shortcut(code:kVK_ANSI_N,flags:controlKey),Shortcut(code:kVK_DownArrow,flags:cmdKey),
                     Shortcut(code:kVK_ANSI_L,flags:0),Shortcut(code:kVK_ANSI_L,flags:optionKey),Shortcut(code:kVK_ANSI_L,flags:shiftKey),Act.reveal.standard,.standard,.windows] {
             check(key.listRefusal(taken) != nil,"\(key.label) is refused in the list")
         }

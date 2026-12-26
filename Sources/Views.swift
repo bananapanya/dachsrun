@@ -206,9 +206,9 @@ struct RootView: View {
         VStack(spacing:0) {
             HStack(spacing:12) {
                 Image(systemName:"magnifyingglass").font(.system(size:Theme.sized(18),weight:.medium)).foregroundStyle(Color.muted).accessibilityHidden(true)
-                LiveField(text:Binding(get:{ model.text },set:{ model.search($0) }),prompt:t("앱, 창, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기","Apps, windows, tabs, files, settings, sums, web, AI"),label:t("검색","Search"),size:Theme.sized(21),focused:live,editable:live,
+                LiveField(text:Binding(get:{ model.typed },set:{ model.type($0) }),prompt:model.menu == nil ? t("앱, 창, 탭, 파일, 설정, 계산, 웹 검색, AI에 묻기","Apps, windows, tabs, files, settings, sums, web, AI") : t("동작 찾기","Find an action"),label:model.menu == nil ? t("검색","Search") : t("동작 찾기","Find an action"),size:Theme.sized(21),focused:live,editable:live,
                           command:{ model.key(Int($0.keyCode),$0.modifierFlags,repeated:$0.isARepeat) })
-                ClearButton(shown:!model.text.isEmpty,size:Theme.sized(15)) { model.search("") }
+                ClearButton(shown:!model.typed.isEmpty,size:Theme.sized(15)) { model.type("") }
             }.padding(.horizontal,18).frame(height:Self.bar)
             if let menu = model.menu, let entry = model.chosen {
                 Rule()
@@ -227,9 +227,9 @@ struct RootView: View {
             }
             Rule()
             HStack(spacing:14) {
-                if model.menu != nil {
-                    hint("↩",t("실행","Run"))
-                    hint("esc",t("목록으로","Back"))
+                if let menu = model.menu {
+                    if menu.isEmpty { Text(t("맞는 동작이 없습니다","No such action")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted) } else { hint("↩",t("실행","Run")) }
+                    hint("esc",model.sift.isEmpty ? t("목록으로","Back") : t("지우기","Clear"))
                 } else if let entry = model.chosen {
                     hint("↩",model.name(.open,entry))
                     if model.folds(entry) { hint(model.unfolded(entry) ? "←" : "→",model.name(.fold,entry)) } else if entry.file != nil { hint(.reveal) }
@@ -522,7 +522,7 @@ struct SettingsView: View {
         }
         Section {
             HStack(alignment:.top) {
-                note(t("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.","Click a key to change it. ⌫ turns it off and esc cancels. The keys that move (↑ ↓ Tab ⌃N ⌃P), open (↩) and open by number (⌘1–9) stay as they are."))
+                note(t("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.","Click a key to change it. ⌫ turns it off and esc cancels. The keys that move (↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P), open (↩) and open by number (⌘1–9) stay as they are."))
                 Spacer()
                 Button(t("기본값 복원","Restore Defaults")) {
                     keyRefusal = ""; listRefusal = ""

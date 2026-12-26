@@ -6,13 +6,13 @@ A launcher for the macOS menu bar that finds apps, files and settings from a few
 
 ## 설치
 
-1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.3.0/DachsRun-0.3.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
+1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.4.0/DachsRun-0.4.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
 2. DachsRun을 열면 처음 안내가 나옵니다. 그다음부터는 **⌥Space**로 엽니다.
 3. 창 옮기기, 바로 붙여넣기, 브라우저 탭 찾기를 쓰려면 처음 안내에서 권한을 허용하세요. 없어도 앱, 파일, 설정 검색과 계산은 됩니다.
 
 Mac을 켤 때마다 쓰려면 설정에서 **로그인 시 자동 실행**을 켜세요.
 
-To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.3.0/DachsRun-0.3.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
+To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.4.0/DachsRun-0.4.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
 
 ## 검색
 
@@ -45,7 +45,8 @@ To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/rel
 
 | 키 | 동작 |
 | --- | --- |
-| ↑ / ↓, Tab / ⇧Tab, ⌃P / ⌃N | 고르기 |
+| ↑ / ↓, Tab / ⇧Tab, ⌃P / ⌃N | 고르기. 끝에서 한 번 더 누르면 반대쪽 끝으로 가고, 누르고 있으면 끝에서 멈춥니다 |
+| ⌘↑ / ⌘↓, Page Up / Page Down | 처음과 끝으로, 한 쪽씩. Home과 End도 됩니다 |
 | ↩ | 열기 |
 | ⌘1–9 | 번호로 열기 |
 | → / ← | 앱의 창 [펼치기 / 접기](#앱의-창-펼치기) |
@@ -55,15 +56,19 @@ To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/rel
 | ⌥⌘C | 앱이나 파일의 경로 복사 |
 | ⇧⌘↩ | 주소, 웹 검색, 물어보기를 시크릿 창에서 열기. 시크릿 창이 기본이면 일반 창에서 엽니다 |
 | ⌥⌘↩ | 물어보기를 앱 대신 웹에서, 또는 웹 대신 앱에서 열기 |
-| ⌘K | 동작 메뉴. 고른 항목으로 할 수 있는 일이 단축키와 함께 나옵니다. 열려 있는 앱은 여기서 종료하고, 파일은 다른 앱으로 열거나 이름을 바꾸거나 옮기거나 휴지통에 넣습니다 |
-| esc | 동작 메뉴 닫기, 입력 지우기, 한 번 더 누르면 닫기 |
+| ⌘K | 동작 메뉴. 고른 항목으로 할 수 있는 일이 단축키와 함께 나옵니다. 열려 있는 앱은 여기서 종료하고, 파일은 다른 앱으로 열거나 이름을 바꾸거나 옮기거나 휴지통에 넣습니다. 메뉴에서 글자를 치면 `ㅂㅅ`, `종료`처럼 동작을 찾습니다 |
+| esc | 입력 지우기, 동작 메뉴 닫기, 한 번 더 누르면 닫기 |
 | ⌘, | 설정 |
 
-⌘↩부터 아래의 키는 Finder, Spotlight, Raycast에서 쓰는 키와 같습니다. **설정 › 단축키**에서 키를 눌러 바꾸고, ⌫로 끄고, **기본값 복원**으로 되돌립니다. 검색을 여는 ⌥Space와 열린 창을 보는 ⌥⇧Space도 여기서 바꿉니다. 입력란에서 글을 고치는 ⌘A·V·X·Z, 번호로 여는 ⌘1–9, 이미 다른 동작에 쓰는 키는 고를 수 없습니다. 고르기와 ↩, → / ←, ⌘1–9는 바꿀 수 없습니다. 창을 놓거나 닫는 동작과 파일을 고치는 동작은 처음에 키가 없으니 필요하면 정하세요.
+⌘↩부터 아래의 키는 Finder, Spotlight, Raycast에서 쓰는 키와 같습니다. **설정 › 단축키**에서 키를 눌러 바꾸고, ⌫로 끄고, **기본값 복원**으로 되돌립니다. 검색을 여는 ⌥Space와 열린 창을 보는 ⌥⇧Space도 여기서 바꿉니다. 입력란에서 글을 고치는 ⌘A·V·X·Z, 번호로 여는 ⌘1–9, 고르기에 쓰는 ⌘↑·⌘↓, 이미 다른 동작에 쓰는 키는 고를 수 없습니다. 고르기와 ↩, → / ←, ⌘1–9는 바꿀 수 없습니다. 창을 놓거나 닫는 동작과 파일을 고치는 동작은 처음에 키가 없으니 필요하면 정하세요.
+
+입력하다가 다른 창을 누르거나 단축키로 검색을 닫았으면 1분 안에 다시 열 때 그 글이 선택된 채로 돌아옵니다. 그대로 이어 가거나, 새로 치면 바뀝니다. 항목을 열었거나 esc로 지웠으면 빈 채로 열립니다. 이 글은 메모리에만 두고 저장하지 않습니다.
+
+아무것도 입력하지 않은 목록에서 ⌘K로 앱을 종료하거나 창을 닫으면 목록이 닫히지 않으니, 여러 개를 이어서 정리할 수 있습니다.
 
 열려 있는 앱에는 점과 ‘열려 있음’이 붙습니다. 응용 프로그램 폴더 밖에 있는 앱도 열려 있는 동안에는 나옵니다. 아무것도 입력하지 않으면 자주 여는 항목과 열려 있는 앱이 모두 나옵니다. 지금 쓰는 앱은 맨 뒤에 두고, 창이 여러 개면 앞쪽에 둡니다.
 
-자주 여는 항목은 위로 올라옵니다. 연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글은 이 Mac에만 저장하며 설정에서 지우거나 끌 수 있습니다. 계산, 파일, 창, 탭, 사전, 웹 검색, 물어보기, 시크릿 창으로 연 바로가기는 저장하지 않습니다. 입력한 글은 웹 검색이나 물어보기를 골랐을 때만 보냅니다.
+자주 여는 항목은 위로 올라옵니다. 연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글은 이 Mac에만 저장하며 설정에서 지우거나 끌 수 있습니다. 하나만 지우려면 ⌘K › **자주 여는 항목에서 빼기**를 고릅니다. 계산, 파일, 창, 탭, 사전, 웹 검색, 물어보기, 시크릿 창으로 연 바로가기는 저장하지 않습니다. 입력한 글은 웹 검색이나 물어보기를 골랐을 때만 보냅니다.
 
 ### 앱의 창 펼치기
 
@@ -339,11 +344,11 @@ build/DachsRun.app/Contents/MacOS/DachsRun --check look
 build/DachsRun.app/Contents/MacOS/DachsRun --check reach
 ```
 
-배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.3.0` 같은 태그의 릴리스에 `DachsRun-0.3.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
+배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.4.0` 같은 태그의 릴리스에 `DachsRun-0.4.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
 
 ```sh
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Tongue.swift Sources/Updater.swift Tests/UpdateTest.swift -o build/UpdateTest
-build/UpdateTest 0.3.0
+build/UpdateTest 0.4.0
 ```
 
 ## 라이선스

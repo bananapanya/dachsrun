@@ -106,7 +106,8 @@ struct LiveField: NSViewRepresentable {
         let back = !context.coordinator.enabled && context.environment.isEnabled && focused && editable
         context.coordinator.enabled = context.environment.isEnabled
         field.isEnabled = context.environment.isEnabled
-        if field.font != (bezel ? .systemFont(ofSize:size) : Theme.typeface(size)) { dress(field) }
+        if field.font != (bezel ? .systemFont(ofSize:size) : Theme.typeface(size)) || field.placeholderAttributedString?.string != prompt { dress(field) }
+        if field.accessibilityLabel() != label ?? prompt { field.setAccessibilityLabel(label ?? prompt) }
         if back { DispatchQueue.main.async { if field.currentEditor() == nil { field.window?.makeFirstResponder(field) } } }
         // Typing keeps both in step, so a difference means the text was cleared or shortened elsewhere.
         if field.stringValue != text {

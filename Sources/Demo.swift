@@ -282,6 +282,8 @@ enum Demo {
         model.search("없는 말입니다"); panel.fit(model.shown.count); save("Nothing",panel)
         model.search("크롬"); model.running = { _ in true }; model.toggleMenu()
         panel.fit(model.menu?.count ?? 0,menu:true); save("Acts",panel)
+        model.type("ㅂㅅ"); panel.fit(model.menu?.count ?? 0,menu:true); save("ActsFound",panel)
+        model.type("없는 동작"); panel.fit(model.menu?.count ?? 0,menu:true); save("ActsNone",panel)
         model.search("")
         save("Settings",settings)
         let guide = NSWindow(contentRect:CGRect(origin:.zero,size:WelcomeView.size),styleMask:[.borderless],backing:.buffered,defer:false)

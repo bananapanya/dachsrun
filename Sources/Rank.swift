@@ -150,6 +150,11 @@ struct Habits: Codable, Equatable {
         if uses.count > Self.limit, let old = uses.min(by:{ $0.value.last < $1.value.last })?.key { uses[old] = nil }
         if picks.count > Self.limit, let old = picks.min(by:{ $0.value.last < $1.value.last })?.key { picks[old] = nil }
     }
+    func knows(_ id: String) -> Bool { uses[id] != nil || picks.values.contains { $0.id == id } }
+    mutating func forget(_ id: String) {
+        uses[id] = nil
+        picks = picks.filter { $0.value.id != id }
+    }
     static func load(_ store: UserDefaults) -> Habits {
         store.data(forKey:"habits").flatMap { try? JSONDecoder().decode(Habits.self,from:$0) } ?? Habits()
     }
