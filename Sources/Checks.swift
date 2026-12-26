@@ -204,6 +204,25 @@ enum Checks {
                 check(own.badge.contrast(own.accent) >= 3,"\(name): badge \(own.badge.contrast(own.accent))")
             }
         }
+        // The tinted row, with its letters, its quiet letters and what was found, and every small picture on its tile. In each theme and with each accent.
+        for skin in Skin.allCases where !skin.solid {
+            for dark in [false,true] {
+                for (tint,code) in Tint.allCases.filter({ $0 != .custom }).map({ ($0,"") }) + ["#FFFFFF","#000000","#FFFF00","#0000FF","#808080"].map({ (Tint.custom,$0) }) {
+                    let own = Theme.palette(skin,dark,tint,code), name = "\(skin.rawValue) \(dark ? "dark" : "light") \(tint.rawValue) \(code)"
+                    for row in [own.soft,own.softer] {
+                        let text = row.blended(withFraction:own.text.alphaComponent,of:own.text.withAlphaComponent(1)) ?? own.text, quiet = row.blended(withFraction:Palette.hush,of:text) ?? text
+                        check(text.contrast(row) >= 7 && quiet.contrast(row) >= 4.5,"\(name): letters on the tinted row \(text.contrast(row)), \(quiet.contrast(row))")
+                        check(own.softMark.contrast(row) >= 4.5,"\(name): found letters on the tinted row \(own.softMark.contrast(row))")
+                    }
+                    for hue in Hue.allCases where hue != .plain {
+                        for ground in [own.paper,own.soft] {
+                            let tile = own.base(hue).flatMap { ground.blended(withFraction:Hue.tile(dark),of:$0) } ?? ground
+                            check(own.glyph(hue).contrast(tile) >= 3,"\(name): \(hue) picture \(own.glyph(hue).contrast(tile))")
+                        }
+                    }
+                }
+            }
+        }
         // So can a colour of one's own, whichever it is.
         for code in ["#FFFFFF","#000000","#FFFF00","#0000FF","#808080","#FF9500","#34C759","#BCBCBC"] {
             for skin in Skin.allCases {
@@ -213,9 +232,9 @@ enum Checks {
         }
         for tint in Tint.allCases where tint != .system { check(Theme.palette(.plain,true,tint,Preferences.ownColor).ink.contrast(Theme.palette(.plain,true,tint,Preferences.ownColor).chosen) >= 4.5,"\(tint.rawValue) row") }
         check(NSColor(code:"#1a2B3c")?.code == "#1A2B3C" && NSColor(code:"red") == nil && NSColor(code:"#12345") == nil && NSColor(code:"#GGGGGG") == nil,"colours as text")
-        let odd = try! JSONDecoder().decode(Preferences.self,from:Data(##"{"skin":"neon","custom":"blue","haze":"fog","look":"dark","tint":"custom"}"##.utf8))
-        check(odd.skin == .plain && odd.custom == Preferences.ownColor && odd.haze == .usual && odd.look == .dark && odd.tint == .custom,"looks that are not known fall back one by one")
-        var kept = Preferences(); (kept.skin,kept.haze,kept.custom,kept.tint) = (.pixel,.thick,"#123456",.custom)
+        let odd = try! JSONDecoder().decode(Preferences.self,from:Data(##"{"skin":"neon","fill":"half","custom":"blue","haze":"fog","look":"dark","tint":"custom"}"##.utf8))
+        check(odd.skin == .plain && odd.custom == Preferences.ownColor && odd.haze == .usual && odd.fill == .soft && odd.look == .dark && odd.tint == .custom,"looks that are not known fall back one by one")
+        var kept = Preferences(); (kept.skin,kept.haze,kept.custom,kept.tint,kept.fill) = (.pixel,.thick,"#123456",.custom,.full)
         check(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(kept)) == kept,"and are kept")
         check(Preferences().skin == .plain && Theme.palette(.plain,false,.system).chosen == Skin.plain.palette(false).chosen,"nothing changes until a theme is chosen")
         // Corners stay inside the window, and the steps are cut out.
@@ -232,6 +251,7 @@ enum Checks {
         }
         check(first("다크 모드",model) == "화면 모드","dark mode is still a setting of the Mac")
         check(Set((Catalog.commands+Catalog.themes).map(\.id)).count == Catalog.commands.count+Skin.allCases.count+Look.allCases.count+1,"each theme once")
+        for pane in Pane.allCases { check(NSImage(systemSymbolName:pane.symbol,accessibilityDescription:nil) != nil,"symbol \(pane.symbol)") }
         for theme in Catalog.themes { if case .symbol(let name) = theme.icon { check(NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil,"symbol \(name)") } }
     }
     private static func habits() {

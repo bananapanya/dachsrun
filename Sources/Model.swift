@@ -570,6 +570,17 @@ enum Pane: String, CaseIterable {
         case .update: return t("업데이트","Updates")
         }
     }
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .look: return "paintpalette"
+        case .own: return "bookmark"
+        case .web: return "globe"
+        case .keys: return "command"
+        case .clips: return "doc.on.clipboard"
+        case .update: return "arrow.triangle.2.circlepath"
+        }
+    }
 }
 
 extension Win {

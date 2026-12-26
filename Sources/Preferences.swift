@@ -111,6 +111,8 @@ struct Preferences: Codable, Equatable {
     /// The colour behind Tint.custom, as #RRGGBB.
     var custom = Preferences.ownColor
     var tint = Tint.system
+    /// Whether the chosen row is tinted or filled.
+    var fill = Fill.soft
     var scale = Scale.usual
     var place = Place.top
     var rows = 8
@@ -165,6 +167,7 @@ struct Preferences: Codable, Equatable {
         custom = value(.custom,custom)
         if NSColor(code:custom) == nil { custom = Self.ownColor }
         tint = value(.tint,tint)
+        fill = value(.fill,fill)
         scale = value(.scale,scale)
         place = value(.place,place)
         rows = min(Self.rows.upperBound,max(Self.rows.lowerBound,value(.rows,rows)))

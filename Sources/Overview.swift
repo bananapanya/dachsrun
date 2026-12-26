@@ -240,13 +240,13 @@ struct OverviewView: View {
             Rule()
             if listed { list } else { previews }
             Rule()
-            HStack(spacing:14) {
+            Foot(height:Self.foot) {
                 if model.note.isEmpty { hint(listed ? "↑ ↓" : "← ↑ ↓ →",t("고르기","Choose")); hint("↩",t("이동","Go")); if model.desks.filter({ !$0.full }).count > 1 { hint("⌘← ⌘→",t("다른 데스크탑으로 보내기","Send to Another Desktop")) } }
                 else { Text(model.note).font(Theme.font(12)).lineLimit(1).truncationMode(.middle) }
                 Spacer(minLength:0)
                 if !model.control { Button(t("창 옮기기 허용…","Allow Moving…")) { model.close(); Reach.askControl() }.controlSize(.small).fixedSize() }
                 if !model.seeing { Button(listed ? t("창 제목 허용…","Allow Titles…") : t("창 미리보기 허용…","Allow Previews…")) { model.close(); _ = CGRequestScreenCaptureAccess() }.controlSize(.small).fixedSize() }
-            }.padding(.horizontal,18).frame(height:Self.foot)
+            }
         }
         .sheet()
         .id(Theme.stamp)
@@ -273,14 +273,14 @@ struct OverviewView: View {
                             ForEach(own) { window in
                                 let lifted = model.dragged == window.id
                                 Line(window:window,model:model).frame(height:Spread.row)
-                                    .background(Theme.skin.edge(8).fill(Color.paper).shadow(color:.black.opacity(0.25),radius:8,y:3).opacity(lifted ? 1 : 0))
+                                    .background(Theme.skin.edge(Theme.row).fill(Color.paper).shadow(color:.black.opacity(0.25),radius:8,y:3).opacity(lifted ? 1 : 0))
                                     .offset(lifted ? model.offset : .zero).zIndex(lifted ? 1 : 0)
                                     .modifier(Drags(window:window,model:model)).id(window.id)
                             }
                             if own.isEmpty { nothing.padding(.horizontal,10).frame(maxWidth:.infinity,alignment:.leading).frame(height:Spread.row) }
                         }
-                        .background(Theme.skin.edge(9).fill(Color.accent.opacity(model.target == card.desk.id ? 0.14 : 0)))
-                        .overlay(Theme.skin.edge(9).strokeBorder(Color.accent,lineWidth:model.target == card.desk.id ? 2 : 0))
+                        .background(Theme.skin.edge(Theme.row).fill(Color.accent.opacity(model.target == card.desk.id ? 0.14 : 0)))
+                        .overlay(Theme.skin.edge(Theme.row).strokeBorder(Color.accent,lineWidth:model.target == card.desk.id ? 2 : 0))
                         .zIndex(held ? 1 : 0)
                     }
                     if model.spread.cards.isEmpty { nothing.frame(maxWidth:.infinity).frame(height:Spread.row) }
@@ -351,8 +351,8 @@ private struct Line: View {
             Picture(path:window.path,size:22)
             Marked(text:window.name,query:Query(model.text),chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength:8)
-            if window.state != .shown { Text(window.note).font(Theme.font(12)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
-            if !window.title.isEmpty { Text(window.app).font(Theme.font(12)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).lineLimit(1).fixedSize() }
+            if window.state != .shown { Text(window.note).font(Theme.font(12)).foregroundStyle(chosen ? Color.onRowQuiet : .muted).lineLimit(1).fixedSize() }
+            if !window.title.isEmpty { Text(window.app).font(Theme.font(12)).foregroundStyle(chosen ? Color.onRowQuiet : .muted).lineLimit(1).fixedSize() }
         }
         .padding(.horizontal,10).frame(maxHeight:.infinity)
         .ground(chosen,hovering)

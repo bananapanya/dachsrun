@@ -47,8 +47,51 @@ struct Palette {
     var ink: NSColor
     /// Letters that match what was typed. An accent too faint to read on the paper gives way to the text.
     var mark: NSColor { accent.contrast(paper) >= 3 ? accent : text }
+    /// The same on a tinted row. The accent moves towards the letters until it can be read there.
+    var softMark: NSColor {
+        let grounds = [soft,softer]
+        var made = accent
+        for _ in 0..<12 where grounds.contains(where:{ made.contrast($0) < 4.5 }) { made = made.blended(withFraction:0.12,of:dark ? .white : .black) ?? made }
+        return made
+    }
     /// Letters on the accent itself.
     var badge: NSColor { NSColor.white.contrast(accent) >= 3 ? .white : NSColor(hex:0x111111) }
+
+    /// The words in an empty field. The grey of macOS lets the paper through, and a text field would draw it nearly as dark as what is typed.
+    var faint: NSColor { paper.blended(withFraction:muted.alphaComponent,of:muted.withAlphaComponent(1)) ?? muted }
+    /// The chosen row when it is only tinted, from its left to its right end. The letters keep their colour on it.
+    var soft: NSColor { wash(chosen,over:paper) }
+    var softer: NSColor { wash(beyond,over:far) }
+    var dark: Bool { paper.luminance < 0.2 }
+    /// The accent or the row, whichever stands out more. On a dark ground that is mostly the accent, on a light one the row.
+    func vivid(_ row: NSColor) -> NSColor { accent.contrast(paper) > row.contrast(paper) ? accent : row }
+    /// Fainter for a glaring accent, so that the letters stay as easy to read as on the paper.
+    private func wash(_ row: NSColor, over ground: NSColor) -> NSColor {
+        var made = ground
+        for share in dark ? [0.18,0.14,0.1,0.06] : [0.12,0.09,0.06] as [CGFloat] {
+            made = ground.blended(withFraction:share,of:vivid(row)) ?? ground
+            if (made.blended(withFraction:text.alphaComponent,of:text.withAlphaComponent(1)) ?? text).contrast(made) >= 7.1 { break }
+        }
+        return made
+    }
+    /// How strong the quieter letters on it are.
+    static let hush: CGFloat = 0.82
+    var glow: NSColor { vivid(chosen) }
+    /// A small picture in the colour of what it stands for. It is darkened, or lightened on a dark ground, until it can be made out on its own faint tile.
+    func glyph(_ hue: Hue) -> NSColor {
+        guard let base = base(hue) else { return muted }
+        let tile = soft.blended(withFraction:Hue.tile(dark),of:base) ?? soft
+        var made = base
+        for _ in 0..<12 where made.contrast(tile) < 3.2 { made = made.blended(withFraction:0.1,of:dark ? .white : .black) ?? made }
+        return made
+    }
+    /// A theme has its own colours, so there everything that is marked takes the accent. Red always warns.
+    func base(_ hue: Hue) -> NSColor? {
+        guard let color = hue.color else { return nil }
+        return own && hue != .red ? accent : Self.fixed(color,dark)
+    }
+    /// False for the colours of macOS.
+    var own = true
 
     init(_ paper: UInt32, _ text: UInt32, _ muted: UInt32, _ line: UInt32, _ accent: UInt32, _ chosen: UInt32, _ ink: UInt32, far: UInt32? = nil, beyond: UInt32? = nil) {
         (self.paper,self.far) = (NSColor(hex:paper),NSColor(hex:far ?? paper))
@@ -61,7 +104,7 @@ struct Palette {
         paper = fixed(.windowBackgroundColor); far = paper
         text = fixed(.labelColor); muted = fixed(.secondaryLabelColor); line = fixed(.separatorColor)
         accent = fixed(.controlAccentColor); chosen = fixed(.selectedContentBackgroundColor); beyond = chosen
-        ink = .white
+        ink = .white; own = false
     }
     static func fixed(_ color: NSColor, _ dark: Bool) -> NSColor {
         var made = color
@@ -171,12 +214,14 @@ enum Skin: String, Codable, CaseIterable {
     /// A corner that is this round in the plain theme.
     func corner(_ base: CGFloat) -> CGFloat {
         switch self {
-        case .liquid: return base >= 14 ? 24 : (base*1.8).rounded()
+        case .liquid: return base >= 14 ? 26 : (base*1.8).rounded()
         case .pixel: return 0
         case .terminal: return min(3,base)
         default: return base
         }
     }
+    /// A tint would be lost on glass, and in dots or on a terminal the full row belongs to the look.
+    var solid: Bool { [.liquid,.pixel,.terminal].contains(self) }
     func edge(_ base: CGFloat) -> Edge { Edge(radius:corner(base),step:self == .pixel ? (base >= 14 ? 4 : base >= 8 ? 2 : 1) : 0) }
 }
 
@@ -197,6 +242,30 @@ enum Haze: String, Codable, CaseIterable {
         case .thick: return 0.75
         }
     }
+}
+
+/// How the chosen row is marked.
+enum Fill: String, Codable, CaseIterable {
+    case soft, full
+    var name: String { self == .soft ? t("은은하게","Soft") : t("진하게","Solid") }
+}
+
+/// The colour of a small picture, by what it stands for.
+enum Hue: CaseIterable {
+    case plain, blue, green, teal, orange, indigo, brown, red
+    var color: NSColor? {
+        switch self {
+        case .plain: return nil
+        case .blue: return .systemBlue
+        case .green: return .systemGreen
+        case .teal: return .systemTeal
+        case .orange: return .systemOrange
+        case .indigo: return .systemIndigo
+        case .brown: return .systemBrown
+        case .red: return .systemRed
+        }
+    }
+    static func tile(_ dark: Bool) -> CGFloat { dark ? 0.2 : 0.13 }
 }
 
 /// Round corners, or corners cut in two steps as if drawn in large dots.
@@ -226,9 +295,14 @@ enum Theme {
     static var custom = Preferences.ownColor
     static var haze = Haze.usual
     static var scale = Scale.usual
-    static func use(_ prefs: Preferences) { (skin,tint,custom,haze,scale) = (prefs.skin,prefs.tint,prefs.custom,prefs.haze,prefs.scale) }
+    static var fill = Fill.soft
+    static func use(_ prefs: Preferences) { (skin,tint,custom,haze,scale,fill) = (prefs.skin,prefs.tint,prefs.custom,prefs.haze,prefs.scale,prefs.fill) }
+    /// Whether the chosen row is filled, so that its letters take another colour.
+    static var solid: Bool { fill == .full || skin.solid }
+    /// The corners of a window, and those of a row eight points inside it, which run beside them.
+    static let sheet: CGFloat = 18, row: CGFloat = 10
     /// Changes with everything a view may have kept from an earlier look.
-    static var stamp: String { [skin.rawValue,tint.rawValue,tint == .custom ? custom : "",haze.rawValue,scale.rawValue].joined(separator:" ") }
+    static var stamp: String { [skin.rawValue,tint.rawValue,tint == .custom ? custom : "",haze.rawValue,scale.rawValue,fill.rawValue].joined(separator:" ") }
 
     static func palette(_ skin: Skin, _ dark: Bool, _ tint: Tint = Theme.tint, _ custom: String = Theme.custom) -> Palette {
         let own = skin.palette(dark)
@@ -236,9 +310,10 @@ enum Theme {
         return own.tinted(Palette.fixed(color,dark))
     }
     /// A colour that is worked out when it is drawn, so that it follows light and dark.
-    static func color(_ part: KeyPath<Palette,NSColor>) -> NSColor {
+    static func color(_ part: KeyPath<Palette,NSColor>) -> NSColor { color { $0[keyPath:part] } }
+    static func color(_ part: @escaping (Palette) -> NSColor) -> NSColor {
         let (skin,tint,custom) = (skin,tint,custom)
-        return NSColor(name:nil) { palette(skin,$0.isDark,tint,custom)[keyPath:part] }
+        return NSColor(name:nil) { part(palette(skin,$0.isDark,tint,custom)) }
     }
 
     /// A measure of the search window, in whole points.
@@ -270,14 +345,20 @@ extension Color {
     static var accent: Color { Color(nsColor:usual ? .controlAccentColor : Theme.color(\.accent)) }
     /// What lies behind the glass is not known, so there the letters are only bold.
     static var mark: Color { Theme.skin == .liquid ? .text : Color(nsColor:Theme.color(\.mark)) }
+    /// Found letters on the chosen row. On a filled one they keep the colour of the rest.
+    static var rowMark: Color? { Theme.solid ? nil : Color(nsColor:Theme.color(\.softMark)) }
     static var badge: Color { Color(nsColor:Theme.color(\.badge)) }
+    /// Letters on the chosen row, and the quieter ones.
+    static var onRow: Color { Theme.solid ? .ink : .text }
+    static var onRowQuiet: Color { Theme.solid ? .ink.opacity(0.85) : .text.opacity(Palette.hush) }
 }
 
 // MARK: - What the windows are made of
 
 /// The sheet every window of DachsRun lies on: its material, its corners and its border.
 struct Sheet: ViewModifier {
-    var base: CGFloat = 14
+    var base = Theme.sheet
+    @Environment(\.colorScheme) private var scheme
     private var edge: Edge { Theme.skin.edge(base) }
     func body(content: Content) -> some View {
         if Theme.skin == .liquid { glass(content.foregroundStyle(Color.text).tint(Color.accent)) }
@@ -312,19 +393,30 @@ struct Sheet: ViewModifier {
                                                              startPoint:.top,endPoint:.bottom),lineWidth:2)
                 edge.strokeBorder(Color.line,lineWidth:3)
             }
-        } else { edge.strokeBorder(Color.line) }
+        } else {
+            // Light falls on the upper edge, just inside the border.
+            ZStack {
+                if Theme.skin != .terminal {
+                    edge.inset(by:1).strokeBorder(LinearGradient(stops:[.init(color:.white.opacity(scheme == .dark ? 0.12 : 0.7),location:0),.init(color:.white.opacity(0),location:0.35)],startPoint:.top,endPoint:.bottom))
+                }
+                edge.strokeBorder(Color.line)
+            }
+        }
     }
 }
 extension View {
-    func sheet(_ base: CGFloat = 14) -> some View { modifier(Sheet(base:base)) }
+    func sheet(_ base: CGFloat = Theme.sheet) -> some View { modifier(Sheet(base:base)) }
     /// The ground of a row that is chosen, or that the pointer is over.
     func ground(_ chosen: Bool, _ hovering: Bool) -> some View {
-        let edge = Theme.skin.edge(8)
-        return foregroundStyle(chosen ? Color.ink : .text).background {
-            if chosen {
+        let edge = Theme.skin.edge(Theme.row)
+        return foregroundStyle(chosen ? Color.onRow : .text).background {
+            if chosen, !Theme.solid {
+                edge.fill(LinearGradient(colors:[Color(nsColor:Theme.color(\.soft)),Color(nsColor:Theme.color(\.softer))],startPoint:.leading,endPoint:.trailing))
+                    .overlay(edge.strokeBorder(Color(nsColor:Theme.color(\.glow)).opacity(0.16)))
+            } else if chosen {
                 edge.fill(LinearGradient(colors:[.chosen,.beyond],startPoint:.leading,endPoint:.trailing))
                     .overlay { if Theme.skin == .liquid { edge.strokeBorder(LinearGradient(colors:[.white.opacity(0.45),.white.opacity(0.08)],startPoint:.top,endPoint:.bottom)) } }
-            } else { edge.fill(Color.text.opacity(hovering ? 0.06 : 0)) }
+            } else { edge.fill(Color.text.opacity(hovering ? 0.05 : 0)).animation(.easeOut(duration:0.12),value:hovering) }
         }
     }
 }
@@ -359,6 +451,27 @@ struct Rule: View {
     }
 }
 
+/// A key as it looks on a keyboard: a light cap with a line around it.
+struct Keycap: View {
+    let key: String
+    var size: CGFloat = 11
+    var chosen = false
+    var body: some View {
+        let edge = Theme.skin.edge(5), ink = chosen ? Color.onRow : .text
+        Text(key).font(Theme.font(size-0.5,.medium)).foregroundStyle(ink.opacity(0.8)).padding(.horizontal,5).frame(minWidth:size+7,minHeight:size+6)
+            .background(edge.fill(ink.opacity(0.06))).overlay(edge.strokeBorder(ink.opacity(0.12)))
+    }
+}
+
+/// The strip at the foot of a window, a shade off the rest.
+struct Foot<Content: View>: View {
+    let height: CGFloat
+    @ViewBuilder let content: Content
+    var body: some View {
+        HStack(spacing:14) { content }.padding(.horizontal,18).frame(maxWidth:.infinity).frame(height:height).background(Color.text.opacity(0.025))
+    }
+}
+
 /// A key and what it does, at the foot of a window.
 struct Hint: View {
     let key: String
@@ -366,10 +479,7 @@ struct Hint: View {
     var size: CGFloat = 11
     var body: some View {
         HStack(spacing:5) {
-            if !key.isEmpty {
-                Text(key).font(Theme.font(size-0.5,.medium)).foregroundStyle(Color.text.opacity(0.8)).padding(.horizontal,5).frame(minWidth:size+7,minHeight:size+6)
-                    .background(Theme.skin.edge(4).fill(Color.text.opacity(0.08)))
-            }
+            if !key.isEmpty { Keycap(key:key,size:size) }
             Text(text).font(Theme.font(size)).foregroundStyle(Color.muted)
         }.fixedSize().accessibilityElement(children:.combine)
     }

@@ -190,6 +190,7 @@ enum Demo {
         // The looks that can be chosen, for a picture of each.
         if CommandLine.arguments.contains("--large") { model.prefs.scale = .larger; model.prefs.tint = .green; model.prefs.browser = "com.google.Chrome"; model.prefs.assistant = .claude }
         func argument(_ name: String) -> String? { let all = CommandLine.arguments; return all.firstIndex(of:name).flatMap { $0+1 < all.count ? all[$0+1] : nil } }
+        if CommandLine.arguments.contains("--solid") { model.prefs.fill = .full }
         if let skin = argument("--skin").flatMap(Skin.init) { model.prefs.skin = skin }
         if let color = argument("--color"), NSColor(code:color) != nil { model.prefs.custom = color; model.prefs.tint = .custom }
         Theme.use(model.prefs)
@@ -252,7 +253,7 @@ enum Demo {
         model.readWindows = { $0(windows()) }
         model.show(); panel.fit(model.shown.count); save("Windows",panel)
         search("vsc","WindowsFound"); model.selected = 1; model.toggleMenu(); panel.fit(model.menu?.count ?? 0,menu:true); save("WindowActs",panel)
-        search("기획서","WindowByName"); search("100일 뒤","Date"); search("절반","Snaps")
+        search("기획서","WindowByName"); search("100일 뒤","Date"); search("절반","Snaps"); search("테마","Themes")
         model.readWindows = { _ in }
         let chrome = "/Applications/Google Chrome.app"
         model.readTabs = { $0([Tab(title:"닥스훈트 산책 코스 - 네이버 블로그",browser:"Google Chrome",path:chrome,current:true),Tab(title:"크롬 확장 프로그램 문서",browser:"Google Chrome",path:chrome),

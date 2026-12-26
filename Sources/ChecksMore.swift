@@ -255,7 +255,7 @@ extension Checks {
         }
         for act in Act.allCases { plain(act.name,"act \(act)") }
         var names: [String] = Pane.allCases.map(\.name)
-        names += Skin.allCases.map(\.name); names += Skin.allCases.map(\.note); names += Haze.allCases.map(\.name)
+        names += Skin.allCases.map(\.name); names += Skin.allCases.map(\.note); names += Haze.allCases.map(\.name); names += Fill.allCases.map(\.name)
         names += Look.allCases.map(\.name); names += Tint.allCases.map(\.name); names += Scale.allCases.map(\.name); names += Place.allCases.map(\.name)
         names += Showing.allCases.map(\.name); names += Via.allCases.map(\.name); names += Engine.allCases.map(\.name); names += Assistant.allCases.map(\.name)
         names += [ClipKind.text.name,ClipKind.link.name,ClipKind.image.name,ClipKind.file.name,Paster.permission,Spot.slot,Shortcut.off.label]

@@ -96,7 +96,7 @@ struct LiveField: NSViewRepresentable {
         let font = bezel ? .systemFont(ofSize:size) : Theme.typeface(size), own = !bezel && !Theme.skin.system
         field.font = font
         field.textColor = own ? Theme.color(\.text) : .labelColor
-        field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:font,.foregroundColor:own ? Theme.color(\.muted).withAlphaComponent(0.8) : .placeholderTextColor])
+        field.placeholderAttributedString = NSAttributedString(string:prompt,attributes:[.font:font,.foregroundColor:bezel ? .placeholderTextColor : Theme.skin == .liquid ? .secondaryLabelColor : Theme.color(\.faint)])
         if !bezel { field.editor.insertionPointColor = Theme.skin.system && Theme.tint == .system ? .controlAccentColor : Theme.color(\.accent) }
     }
     func updateNSView(_ field: FindField, context: Context) {

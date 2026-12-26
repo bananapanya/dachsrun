@@ -262,7 +262,7 @@ struct BellView: View {
                 if index > 0 { Rule() }
                 VStack(alignment:.leading,spacing:10) {
                     HStack(spacing:10) {
-                        Image(systemName:"bell.fill").font(.system(size:16)).foregroundStyle(Color.accent).accessibilityHidden(true)
+                        Image(systemName:"bell.fill").font(.system(size:15)).foregroundStyle(Color.accent).frame(width:34,height:34).background(Theme.skin.edge(9).fill(Color.accent.opacity(0.14))).accessibilityHidden(true)
                         VStack(alignment:.leading,spacing:2) {
                             Text(alarm.title).font(Theme.font(14,.semibold)).lineLimit(2).fixedSize(horizontal:false,vertical:true)
                             Text(Alarm.clock(alarm.due)).font(Theme.font(12)).foregroundStyle(Color.muted)

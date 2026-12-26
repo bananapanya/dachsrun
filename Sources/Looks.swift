@@ -7,8 +7,10 @@ struct Sample: View {
     let dark: Bool
     var tint = Tint.system
     var custom = ""
+    var fill = Fill.soft
     var body: some View {
         let own = Theme.palette(skin,dark,tint,custom), edge = Edge(radius:skin == .liquid ? 9 : skin == .pixel ? 0 : skin == .terminal ? 2 : 6,step:skin == .pixel ? 2 : 0)
+        let solid = fill == .full || skin.solid, ink = solid ? \Palette.ink : \.text
         let row = Edge(radius:skin == .liquid ? 5 : skin == .pixel ? 0 : skin == .terminal ? 1 : 3,step:skin == .pixel ? 1 : 0)
         func color(_ part: KeyPath<Palette,NSColor>) -> Color { Color(nsColor:own[keyPath:part]) }
         func bar(_ width: CGFloat, _ part: KeyPath<Palette,NSColor>, _ opacity: CGFloat) -> some View {
@@ -25,11 +27,11 @@ struct Sample: View {
                 Rectangle().fill(color(\.line)).frame(height:skin == .pixel ? 1.5 : 0.5)
                 VStack(spacing:1) {
                     HStack(spacing:4) {
-                        row.fill(color(\.ink).opacity(0.35)).frame(width:8,height:8)
-                        Text(t("가나 Aa","Bb Aa")).font(.system(size:8,design:skin.letters)).foregroundStyle(color(\.ink))
+                        row.fill(color(solid ? \.ink : \.glow).opacity(solid ? 0.35 : 0.6)).frame(width:8,height:8)
+                        Text(t("가나 Aa","Bb Aa")).font(.system(size:8,design:skin.letters)).foregroundStyle(color(ink))
                         Spacer(minLength:0)
                     }.padding(.horizontal,4).frame(height:14)
-                        .background(row.fill(LinearGradient(colors:[color(\.chosen),color(\.beyond)],startPoint:.leading,endPoint:.trailing)))
+                        .background(row.fill(LinearGradient(colors:solid ? [color(\.chosen),color(\.beyond)] : [color(\.soft),color(\.softer)],startPoint:.leading,endPoint:.trailing)))
                     ForEach([30,22],id:\.self) { width in
                         HStack(spacing:4) {
                             row.fill(color(\.text).opacity(0.18)).frame(width:8,height:8)
@@ -79,7 +81,7 @@ private struct Card<Content: View>: View {
 
 struct LookPicker: View {
     @Binding var prefs: Preferences
-    private func sample(_ dark: Bool) -> Sample { Sample(skin:prefs.skin,dark:dark,tint:prefs.tint,custom:prefs.custom) }
+    private func sample(_ dark: Bool) -> Sample { Sample(skin:prefs.skin,dark:dark,tint:prefs.tint,custom:prefs.custom,fill:prefs.fill) }
     var body: some View {
         HStack(spacing:10) {
             ForEach(Look.allCases,id:\.self) { one in
@@ -100,7 +102,7 @@ struct SkinPicker: View {
     var body: some View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:10) {
             ForEach(Skin.allCases,id:\.self) { skin in
-                Card(name:skin.name,on:prefs.skin == skin,action:{ prefs.skin = skin }) { Sample(skin:skin,dark:scheme == .dark,tint:prefs.tint,custom:prefs.custom) }
+                Card(name:skin.name,on:prefs.skin == skin,action:{ prefs.skin = skin }) { Sample(skin:skin,dark:scheme == .dark,tint:prefs.tint,custom:prefs.custom,fill:prefs.fill) }
             }
         }.padding(.vertical,4)
     }

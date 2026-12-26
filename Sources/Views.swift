@@ -36,9 +36,8 @@ enum Icons {
 struct Marked: View {
     let text: String
     let query: Query
-    /// On the chosen row the letters keep one colour.
     var chosen = false
-    var body: some View { Text(Self.styled(text,query,chosen ? nil : .mark)) }
+    var body: some View { Text(Self.styled(text,query,chosen ? .rowMark : .mark)) }
     static func styled(_ text: String, _ query: Query, _ color: Color? = nil) -> AttributedString {
         var styled = AttributedString(text)
         for range in Search.marks(query,in:text) {
@@ -59,7 +58,16 @@ struct Row: View {
     @LocalState private var hovering = false
     private var chosen: Bool { model.selected == index }
     private var local: Bool { [.app,.pane,.command,.file,.spot,.tab,.window,.snip,.script].contains(entry.kind) }
-    private var quiet: Color { chosen ? Color.ink.opacity(0.85) : .muted }
+    private var quiet: Color { chosen ? .onRowQuiet : .muted }
+    /// The last of the windows under one app, where the branch ends.
+    private var last: Bool { !model.shown.indices.contains(index+1) || model.shown[index+1].under != entry.under }
+    /// The icon, with a dot below it for an app that is open, as in the Dock.
+    private var icon: some View {
+        EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
+            .overlay(alignment:.bottom) {
+                if model.isOpen(entry) { Theme.skin.edge(2).fill(chosen && Theme.solid ? Color.ink : .accent).frame(width:Theme.sized(4),height:Theme.sized(4)).offset(y:Theme.sized(5)) }
+            }
+    }
     /// How many windows the app has, and whether they are listed below. A click opens and closes that list.
     @ViewBuilder private var fold: some View {
         if model.folds(entry) {
@@ -70,7 +78,7 @@ struct Row: View {
                     Image(systemName:open ? "chevron.down" : "chevron.right").font(.system(size:Theme.sized(9),weight:.semibold)).frame(width:Theme.sized(9))
                 }
                 .foregroundStyle(quiet).padding(.horizontal,Theme.sized(7)).frame(height:Theme.sized(20))
-                .background(Theme.skin.edge(6).fill(chosen ? Color.ink.opacity(0.18) : Color.text.opacity(0.07))).contentShape(Rectangle())
+                .background(Theme.skin.edge(6).fill((chosen ? Color.onRow : .text).opacity(chosen && Theme.solid ? 0.18 : 0.07))).contentShape(Rectangle())
             }.buttonStyle(.plain).focusable(false).fixedSize().help(open ? t("창 접기 ←","Hide Windows ←") : t("창 펼치기 →","Show Windows →")).accessibilityLabel(t("창 \(count)개 ","\(count) windows, ") + (open ? t("접기","Hide") : t("펼치기","Show")))
         }
     }
@@ -81,14 +89,18 @@ struct Row: View {
                 Text(entry.title).font(Theme.font(Theme.sized(13),.semibold)).layoutPriority(1)
                 if !entry.note.isEmpty { Text(entry.note).font(Theme.font(Theme.sized(11))).foregroundStyle(quiet) }
             }.lineLimit(1)
-            Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.ink : .text.opacity(0.85)).lineLimit(1).truncationMode(.tail)
+            Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(chosen ? Color.onRow : .text.opacity(0.85)).lineLimit(1).truncationMode(.tail)
         }
     }
     var body: some View {
         HStack(spacing:12) {
-            // The windows of an app stand a step to the right of it.
-            if entry.under != nil { Color.clear.frame(width:Theme.sized(16),height:1) }
-            EntryIcon(entry:entry,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
+            // The windows of an app hang on a branch below its icon.
+            if entry.under != nil {
+                HStack(spacing:Theme.sized(6)) {
+                    Branch(ends:last,bend:Theme.skin == .pixel ? 0 : Theme.sized(6)).stroke(chosen && Theme.solid ? Color.ink.opacity(0.5) : Color.text.opacity(0.2),lineWidth:1).frame(width:Theme.sized(28),height:Self.height)
+                    if case .symbol(let name) = entry.icon { Image(systemName:name).font(.system(size:Theme.sized(13))).foregroundStyle(quiet) }
+                }.accessibilityHidden(true)
+            } else { icon }
             if entry.kind == .word { word } else {
                 Group {
                     if local { Marked(text:entry.title,query:model.query,chosen:chosen) } else { Text(entry.title) }
@@ -97,9 +109,9 @@ struct Row: View {
             fold
             Spacer(minLength:8)
             // A folder may be long. Its end says the most.
-            HStack(spacing:6) {
-                if model.isOpen(entry) { Circle().fill(chosen ? Color.ink : .accent).frame(width:Theme.sized(6),height:Theme.sized(6)).accessibilityHidden(true) }
-                if entry.kind != .word { Text(entry.detail + (model.isOpen(entry) ? t(" · 열려 있음"," · open") : "")).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head) }
+            if entry.kind != .word {
+                Text(entry.detail).font(Theme.font(Theme.sized(12))).foregroundStyle(quiet).lineLimit(1).truncationMode(.head)
+                    .accessibilityLabel(entry.detail + (model.isOpen(entry) ? t(" · 열려 있음"," · open") : ""))
             }
             Text(index < 9 ? "⌘\(index+1)" : "").font(Theme.font(Theme.sized(11))).monospacedDigit().foregroundStyle(quiet)
                 .frame(width:Theme.sized(26),alignment:.trailing).accessibilityHidden(true)
@@ -116,6 +128,37 @@ struct Row: View {
     }
 }
 
+/// From the icon of an app down to one of its windows. It runs on to the next one unless this is the last.
+private struct Branch: Shape {
+    let ends: Bool
+    let bend: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to:CGPoint(x:rect.midX,y:rect.minY))
+        if !ends { path.addLine(to:CGPoint(x:rect.midX,y:rect.maxY)); path.move(to:CGPoint(x:rect.midX,y:rect.midY-bend)) }
+        else { path.addLine(to:CGPoint(x:rect.midX,y:rect.midY-bend)) }
+        path.addQuadCurve(to:CGPoint(x:rect.midX+bend,y:rect.midY),control:CGPoint(x:rect.midX,y:rect.midY))
+        path.addLine(to:CGPoint(x:rect.maxX,y:rect.midY))
+        return path
+    }
+}
+
+extension Entry {
+    /// What a row stands for, told by colour.
+    var hue: Hue {
+        switch kind {
+        case .sum, .alarm: return .orange
+        case .web, .link, .spot, .tab: return .blue
+        case .ask: return .indigo
+        case .word: return .brown
+        case .snip: return .green
+        case .script: return .green
+        case .command: if case .snap = action { return .teal }; return .plain
+        default: return .plain
+        }
+    }
+}
+
 struct EntryIcon: View {
     let entry: Entry
     var chosen = false
@@ -123,10 +166,12 @@ struct EntryIcon: View {
     var body: some View {
         switch entry.icon {
         case .file(let path): GeometryReader { Picture(path:path,size:min($0.size.width,$0.size.height)) }
-        case .symbol(let name): Symbol(name:name,chosen:chosen,factor:factor)
+        case .symbol(let name):
+            // A theme shows itself in its own colours.
+            if case .skin(let skin) = entry.action { Swatch(skin:skin,factor:factor) } else { Symbol(name:name,chosen:chosen,factor:factor,hue:entry.hue) }
         case .text(let text): Text(text).font(.system(size:(20*factor).rounded())).fixedSize().accessibilityHidden(true)
         // With a line around it, or white would be nothing on a white row.
-        case .color(let color): Theme.skin.edge(6).fill(Color(nsColor:color)).overlay { Theme.skin.edge(6).stroke((chosen ? Color.ink : .text).opacity(0.3),lineWidth:1) }
+        case .color(let color): Theme.skin.edge(6).fill(Color(nsColor:color)).overlay { Theme.skin.edge(6).stroke((chosen ? Color.onRow : .text).opacity(0.3),lineWidth:1) }
             .frame(width:(24*factor).rounded(),height:(24*factor).rounded()).accessibilityHidden(true)
         }
     }
@@ -136,10 +181,26 @@ struct Symbol: View {
     var chosen = false
     /// Larger or smaller in the search window. The other windows keep their size.
     var factor: CGFloat = 1
+    var hue = Hue.plain
     var body: some View {
-        Image(systemName:name).font(.system(size:(13*factor).rounded(),weight:.medium)).foregroundStyle(chosen ? Color.ink : .muted)
+        let filled = chosen && Theme.solid, hue = hue, edge = Theme.skin.edge(7)
+        Image(systemName:name).font(.system(size:(13*factor).rounded(),weight:.medium))
+            .foregroundStyle(filled ? Color.ink : hue == .plain ? (chosen ? .onRowQuiet : .muted) : Color(nsColor:Theme.color { $0.glyph(hue) }))
             .frame(width:(26*factor).rounded(),height:(26*factor).rounded())
-            .background(Theme.skin.edge(6).fill(chosen ? Color.ink.opacity(0.18) : Color.text.opacity(0.07)))
+            .background(edge.fill(filled ? Color.ink.opacity(0.18) : hue == .plain ? Color.text.opacity(0.07) : Color(nsColor:Theme.color { ($0.base(hue) ?? $0.text).withAlphaComponent(Hue.tile($0.dark)) })))
+    }
+}
+/// The ground and the accent of a theme, on a small tile.
+private struct Swatch: View {
+    let skin: Skin
+    let factor: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let own = skin.palette(scheme == .dark), edge = skin.edge(7)
+        Image(systemName:skin.symbol).font(.system(size:(13*factor).rounded(),weight:.medium)).foregroundStyle(Color(nsColor:own.accent))
+            .frame(width:(26*factor).rounded(),height:(26*factor).rounded())
+            .background(edge.fill(LinearGradient(colors:[Color(nsColor:own.paper),Color(nsColor:own.far)],startPoint:.topLeading,endPoint:.bottomTrailing)))
+            .overlay(edge.strokeBorder(Color(nsColor:own.line)))
     }
 }
 
@@ -155,10 +216,10 @@ struct ActRow: View {
     private var key: String { act == .open ? "↩" : act == .fold ? (model.unfolded(entry) ? "←" : "→") : model.prefs.key(act).isOff ? "" : model.prefs.key(act).label }
     var body: some View {
         HStack(spacing:12) {
-            Symbol(name:act.symbol,chosen:chosen,factor:Theme.scale.factor).frame(width:Theme.sized(28),height:Theme.sized(28))
+            Symbol(name:act.symbol,chosen:chosen,factor:Theme.scale.factor,hue:[.trash,.quit].contains(act) ? .red : .plain).frame(width:Theme.sized(28),height:Theme.sized(28))
             Text(model.name(act,entry)).font(Theme.font(Theme.sized(14))).lineLimit(1)
             Spacer(minLength:8)
-            Text(key).font(Theme.font(Theme.sized(12),.medium)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted)
+            if !key.isEmpty { Keycap(key:key,size:Theme.sized(11),chosen:chosen) }
         }
         .padding(.horizontal,10).frame(height:Self.height)
         .ground(chosen,hovering)
@@ -226,7 +287,7 @@ struct RootView: View {
                 rows.padding(.vertical,Self.gap)
             }
             Rule()
-            HStack(spacing:14) {
+            Foot(height:Self.foot) {
                 if let menu = model.menu {
                     if menu.isEmpty { Text(t("맞는 동작이 없습니다","No such action")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted) } else { hint("↩",t("실행","Run")) }
                     hint("esc",model.sift.isEmpty ? t("목록으로","Back") : t("지우기","Clear"))
@@ -242,7 +303,7 @@ struct RootView: View {
                 if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓",t("\(model.shown.count-model.prefs.rows)개 더","\(model.shown.count-model.prefs.rows) more")) }
                 UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
                 Button { model.close(); model.openSettings() } label: { hint(.settings) }.buttonStyle(.plain)
-            }.padding(.horizontal,18).frame(height:Self.foot)
+            }
         }
         .frame(width:Self.width)
         .frame(maxHeight:.infinity,alignment:.top)
@@ -270,9 +331,28 @@ struct RootView: View {
     private func hint(_ key: String, _ text: String) -> some View { Hint(key:key,text:text,size:Theme.sized(11)) }
 }
 
+/// One page of the settings, by its picture and its name.
+private struct PaneTab: View {
+    let pane: Pane
+    let on: Bool
+    let action: () -> Void
+    @LocalState private var hovering = false
+    var body: some View {
+        let edge = RoundedRectangle(cornerRadius:9,style:.continuous)
+        Button(action:action) {
+            VStack(spacing:3) {
+                Image(systemName:pane.symbol).font(.system(size:16,weight:on ? .medium : .regular)).frame(height:20)
+                Text(pane.name).font(.system(size:11,weight:on ? .semibold : .regular)).lineLimit(1)
+            }
+            .foregroundStyle(on ? Color(nsColor:Theme.color(\.mark)) : .secondary).frame(maxWidth:.infinity).frame(height:46)
+            .background(edge.fill(on ? Color(nsColor:Theme.color(\.accent)).opacity(0.12) : .primary.opacity(hovering ? 0.05 : 0))).contentShape(edge)
+        }.buttonStyle(.plain).onHover { hovering = $0 }.accessibilityLabel(pane.name).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct SettingsView: View {
     /// The names of the pages are longer in English.
-    static var size: CGSize { CGSize(width:Tongue.english ? 620 : 500,height:600) }
+    static var size: CGSize { CGSize(width:Tongue.english ? 620 : 500,height:620) }
     /// Taller only for a picture of a whole page.
     var height = size.height
     @ObservedObject var model: RunModel
@@ -294,8 +374,9 @@ struct SettingsView: View {
     @LocalState private var hotRefusal = ""
     var body: some View {
         VStack(spacing:0) {
-            Picker(t("설정 화면","Settings pane"),selection:$model.pane) { ForEach(Pane.allCases,id:\.self) { Text($0.name).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().frame(width:Self.size.width-40).padding(.top,14).padding(.bottom,2)
+            HStack(spacing:2) { ForEach(Pane.allCases,id:\.self) { one in PaneTab(pane:one,on:model.pane == one) { model.pane = one } } }
+                .padding(.horizontal,16).padding(.top,8).padding(.bottom,4)
+                .accessibilityElement(children:.contain).accessibilityLabel(t("설정 화면","Settings pane"))
             Form {
                 switch model.pane {
                 case .general: general
@@ -319,37 +400,49 @@ struct SettingsView: View {
             if !loginNote.isEmpty { note(loginNote) }
         }
         Section(t("검색","Search")) {
-            Toggle(t("파일과 폴더도 찾기","Also find files and folders"),isOn:$model.prefs.files)
-            note(t("홈 폴더에서 이름으로 찾습니다. ‘내용 계약금’처럼 앞에 ‘내용’을 쓰면 파일 안의 글을 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.","Looks for names in your home folder. Begin with “inside”, as in “inside invoice”, to find what is written in files. It uses the index Spotlight keeps on this Mac. What is found is not kept."))
-            Toggle(t("열린 앱의 창 펼쳐 보기","List the windows of open apps"),isOn:$model.prefs.unfolds)
+            pair {
+                Toggle(t("파일과 폴더도 찾기","Also find files and folders"),isOn:$model.prefs.files)
+                note(t("홈 폴더에서 이름으로 찾습니다. ‘내용 계약금’처럼 앞에 ‘내용’을 쓰면 파일 안의 글을 찾습니다. Spotlight가 이 Mac에 만들어 둔 색인을 쓰며, 찾은 파일은 저장하지 않습니다.","Looks for names in your home folder. Begin with “inside”, as in “inside invoice”, to find what is written in files. It uses the index Spotlight keeps on this Mac. What is found is not kept."))
+            }
+            pair {
+                Toggle(t("열린 앱의 창 펼쳐 보기","List the windows of open apps"),isOn:$model.prefs.unfolds)
+                note(t("창이 여러 개인 앱은 아래에 창마다 한 줄씩 나옵니다. 입력했을 때는 맨 위 앱만 펼칩니다. 끄면 →로 펼치고 ←로 접습니다. 창 제목은 저장하지 않습니다.","An app with several windows gets a row for each. While you type, only the first app does. When this is off, → shows them and ← hides them. Window titles are not kept."))
+            }
             if !Reach.pictures { LabeledContent(t("창 제목을 읽는 권한","Permission to read window titles")) { Button(t("권한 허용…","Allow…")) { _ = CGRequestScreenCaptureAccess() } } }
-            note(t("창이 여러 개인 앱은 아래에 창마다 한 줄씩 나옵니다. 입력했을 때는 맨 위 앱만 펼칩니다. 끄면 →로 펼치고 ←로 접습니다. 창 제목은 저장하지 않습니다.","An app with several windows gets a row for each. While you type, only the first app does. When this is off, → shows them and ← hides them. Window titles are not kept."))
             Toggle(t("다른 디스크의 파일도 찾기","Also find files on other disks"),isOn:$model.prefs.drives).disabled(!model.prefs.files)
-            Toggle(t("브라우저 탭도 찾기","Also find browser tabs"),isOn:$model.prefs.tabs)
+            pair {
+                Toggle(t("브라우저 탭도 찾기","Also find browser tabs"),isOn:$model.prefs.tabs)
+                note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
+            }
             if model.prefs.tabs, !clips.access { LabeledContent(t("탭을 읽는 권한","Permission to read tabs")) { Button(t("권한 허용…","Allow…")) { Reach.askControl() } } }
-            note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
-            Toggle(t("자주 여는 항목을 위로","Put what you open often first"),isOn:$model.prefs.learns)
-            HStack {
-                note(t("연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.","Keeps which apps, settings, commands, shortcuts and snippets you open and what you typed for them, on this Mac only. Sums, files, tabs and web searches are not kept."))
-                Spacer()
-                Button(t("기록 지우기","Clear")) { model.forgetHabits() }.disabled(model.habits.isEmpty)
+            pair {
+                Toggle(t("자주 여는 항목을 위로","Put what you open often first"),isOn:$model.prefs.learns)
+                HStack {
+                    note(t("연 앱, 설정, 명령, 바로가기, 스니펫의 이름과 그때 입력한 글을 이 Mac에만 저장합니다. 계산, 파일, 탭, 웹 검색은 저장하지 않습니다.","Keeps which apps, settings, commands, shortcuts and snippets you open and what you typed for them, on this Mac only. Sums, files, tabs and web searches are not kept."))
+                    Spacer()
+                    Button(t("기록 지우기","Clear")) { model.forgetHabits() }.disabled(model.habits.isEmpty)
+                }
             }
         }
         Section(t("타이머","Timers")) {
-            Toggle(t("메뉴 막대에 남은 시간 보기","Show the time left in the menu bar"),isOn:$model.prefs.countdown)
-            note(t("‘타이머 10분’이나 ‘알람 오후 3시 회의’를 입력해 맞춥니다. 한 시간 안에 울릴 것이 있을 때만 나옵니다.","Type “timer 10 min” or “alarm 3pm meeting” to set one. It shows only when one rings within the hour."))
+            pair {
+                Toggle(t("메뉴 막대에 남은 시간 보기","Show the time left in the menu bar"),isOn:$model.prefs.countdown)
+                note(t("‘타이머 10분’이나 ‘알람 오후 3시 회의’를 입력해 맞춥니다. 한 시간 안에 울릴 것이 있을 때만 나옵니다.","Type “timer 10 min” or “alarm 3pm meeting” to set one. It shows only when one rings within the hour."))
+            }
         }
         Section(t("설정 옮기기","Move Settings")) {
             LabeledContent(t("파일로","As a file")) {
                 Button(t("내보내기…","Export…"),action:export)
                 Button(t("가져오기…","Import…"),action:bring)
             }
-            LabeledContent(t("다른 Mac과 맞추기","Keep Macs in step")) {
-                if let shared { Text(shared.lastPathComponent).foregroundStyle(Color.secondary).help(shared.path); Button(t("끄기","Turn Off")) { share(nil); self.shared = nil } }
-                else { Button(t("폴더 고르기…","Choose Folder…"),action:chooseShared) }
+            pair {
+                LabeledContent(t("다른 Mac과 맞추기","Keep Macs in step")) {
+                    if let shared { Text(shared.lastPathComponent).foregroundStyle(Color.secondary).help(shared.path); Button(t("끄기","Turn Off")) { share(nil); self.shared = nil } }
+                    else { Button(t("폴더 고르기…","Choose Folder…"),action:chooseShared) }
+                }
+                note(t("설정, 별명, 바로가기, 스니펫, 단축키를 옮깁니다. 연 기록과 클립보드는 옮기지 않습니다. iCloud Drive에 있는 폴더를 Mac마다 고르면 바꾼 설정이 서로 옮겨 가고, 마지막에 바꾼 쪽을 씁니다. 스니펫에 비밀번호를 적었다면 그 파일에도 그대로 들어갑니다.",
+                       "Settings, aliases, shortcuts, snippets and keys are moved. What you opened or copied is not. Choose the same iCloud Drive folder on each Mac and changes travel between them, the last one winning. A password kept in a snippet is in that file as well."))
             }
-            note(t("설정, 별명, 바로가기, 스니펫, 단축키를 옮깁니다. 연 기록과 클립보드는 옮기지 않습니다. iCloud Drive에 있는 폴더를 Mac마다 고르면 바꾼 설정이 서로 옮겨 가고, 마지막에 바꾼 쪽을 씁니다. 스니펫에 비밀번호를 적었다면 그 파일에도 그대로 들어갑니다.",
-                   "Settings, aliases, shortcuts, snippets and keys are moved. What you opened or copied is not. Choose the same iCloud Drive folder on each Mac and changes travel between them, the last one winning. A password kept in a snippet is in that file as well."))
             if !moved.isEmpty { note(moved) }
         }
     }
@@ -364,8 +457,13 @@ struct SettingsView: View {
             }
         }
         Section(t("강조 색","Accent Color")) {
-            TintPicker(prefs:$model.prefs)
-            note(t("고른 줄, 찾은 글자, 테두리, 새 버전 표시의 색입니다.","The color of the chosen row, the letters found, borders and the update badge."))
+            pair {
+                TintPicker(prefs:$model.prefs)
+                note(t("고른 줄, 찾은 글자, 테두리, 새 버전 표시의 색입니다.","The color of the chosen row, the letters found, borders and the update badge."))
+            }
+            if !model.prefs.skin.solid {
+                Picker(t("고른 줄","Chosen Row"),selection:$model.prefs.fill) { ForEach(Fill.allCases,id:\.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
+            }
         }
         Section(t("검색 창","Search Window")) {
             Picker(t("크기","Size"),selection:$model.prefs.scale) { ForEach(Scale.allCases,id:\.self) { Text($0.name).tag($0) } }
@@ -396,18 +494,24 @@ struct SettingsView: View {
                 ForEach(outside.browsers,id:\.id) { Text($0.name).tag($0.id) }
                 if !model.prefs.browser.isEmpty, !outside.browsers.contains(where:{ $0.id == model.prefs.browser }) { Text(t("설치되어 있지 않음","Not installed")).tag(model.prefs.browser) }
             }
-            Toggle(t("시크릿 창으로 열기","Open in a private window"),isOn:$model.prefs.secret)
-            note(browserNote)
+            pair {
+                Toggle(t("시크릿 창으로 열기","Open in a private window"),isOn:$model.prefs.secret)
+                note(browserNote)
+            }
         }
         Section(t("웹 검색","Web Search")) {
-            Picker(t("웹 검색","Web Search"),selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
-            note(t("입력한 글은 웹 검색을 골랐을 때만 보냅니다.","What you type is sent only when you choose the web search."))
+            pair {
+                Picker(t("웹 검색","Web Search"),selection:$model.prefs.engine) { ForEach(Engine.allCases,id:\.self) { Text($0.name).tag($0) } }
+                note(t("입력한 글은 웹 검색을 골랐을 때만 보냅니다.","What you type is sent only when you choose the web search."))
+            }
         }
         Section(t("AI에 묻기","Ask an AI")) {
             Toggle(t("검색 목록에 ‘물어보기’ 넣기","Show “Ask” among the results"),isOn:$model.prefs.asks)
             Picker("AI",selection:$model.prefs.assistant) { ForEach(Assistant.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
-            Picker(t("여는 곳","Opens in"),selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
-            note(helperNote)
+            pair {
+                Picker(t("여는 곳","Opens in"),selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
+                note(helperNote)
+            }
             note(t("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 갑니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 보내는 것은 직접 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.","What you type goes to that service only when you choose “Ask”. An app gets the question in a new chat, and you send it yourself. Gemini takes no question in its address, so it is copied to the clipboard first."))
         }
     }
@@ -539,8 +643,10 @@ struct SettingsView: View {
     }
     @ViewBuilder private var clipboard: some View {
         Section(t("기록","History")) {
-            Toggle(t("복사한 것 기록하기","Keep what you copy"),isOn:$model.prefs.clips)
-            note(t("복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다. 암호 앱에서 복사한 것과 50MB가 넘는 것은 남기지 않습니다. 아무것도 밖으로 보내지 않습니다.","The text, links, images and files you copy are kept on this Mac, encrypted. What you copy from a password app and anything over 50 MB is not kept. Nothing is sent anywhere."))
+            pair {
+                Toggle(t("복사한 것 기록하기","Keep what you copy"),isOn:$model.prefs.clips)
+                note(t("복사한 글, 링크, 이미지, 파일을 이 Mac에 암호화해 모아 둡니다. 암호 앱에서 복사한 것과 50MB가 넘는 것은 남기지 않습니다. 아무것도 밖으로 보내지 않습니다.","The text, links, images and files you copy are kept on this Mac, encrypted. What you copy from a password app and anything over 50 MB is not kept. Nothing is sent anywhere."))
+            }
             if let warning = clips.warning, model.prefs.clips { Text(warning).font(.system(size:11)).foregroundStyle(Color.orange).fixedSize(horizontal:false,vertical:true) }
             if model.prefs.clips, Self.twin { note(t("DachsClip도 켜져 있어 같은 것을 두 곳에 기록합니다. 한쪽만 쓰는 편이 좋습니다.","DachsClip is running as well, so both keep the same copies. One of them is enough.")) }
         }
@@ -561,10 +667,12 @@ struct SettingsView: View {
             Button(t("취소","Cancel"),role:.cancel) {}
         } message: { Text(t("고정한 것도 지웁니다. 되돌릴 수 없습니다.","Pinned items are deleted too. This cannot be undone.")) }
         Section(t("붙여넣기","Pasting")) {
-            LabeledContent(t("쓰던 앱에 바로 붙여넣기","Paste into the app you were using")) {
-                if clips.access { Text(t("허용됨","Allowed")).foregroundStyle(Color.secondary) } else { Button(t("권한 허용…","Allow…")) { Reach.askControl() } }
+            pair {
+                LabeledContent(t("쓰던 앱에 바로 붙여넣기","Paste into the app you were using")) {
+                    if clips.access { Text(t("허용됨","Allowed")).foregroundStyle(Color.secondary) } else { Button(t("권한 허용…","Allow…")) { Reach.askControl() } }
+                }
+                note(t("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.","With DachsRun allowed under “\(Paster.permission)” in Privacy & Security, ↩ pastes right away. It is used to press ⌘V for you. Without it the item is copied and you press ⌘V yourself."))
             }
-            note(t("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.","With DachsRun allowed under “\(Paster.permission)” in Privacy & Security, ↩ pastes right away. It is used to press ⌘V for you. Without it the item is copied and you press ⌘V yourself."))
         }
     }
     /// The clipboard app of the same family, which keeps its own history.
@@ -581,8 +689,10 @@ struct SettingsView: View {
             }.padding(.vertical,4)
         }
         Section(t("업데이트","Updates")) {
-            Toggle(t("업데이트 자동 확인","Check for updates automatically"),isOn:$model.prefs.autoUpdate).disabled(updater.blocked != nil)
-            note(t("하루 한 번 GitHub에서 확인합니다. 새 버전은 Mac을 5분 넘게 쓰지 않을 때 설치하고 DachsRun을 다시 엽니다.","Looks at GitHub once a day. A new version is installed, and DachsRun opened again, when the Mac has not been used for five minutes."))
+            pair {
+                Toggle(t("업데이트 자동 확인","Check for updates automatically"),isOn:$model.prefs.autoUpdate).disabled(updater.blocked != nil)
+                note(t("하루 한 번 GitHub에서 확인합니다. 새 버전은 Mac을 5분 넘게 쓰지 않을 때 설치하고 DachsRun을 다시 엽니다.","Looks at GitHub once a day. A new version is installed, and DachsRun opened again, when the Mac has not been used for five minutes."))
+            }
             HStack {
                 Button(t("지금 확인","Check Now")) { updater.check() }.disabled(updater.checking || updater.staged || updater.installing)
                 if let version = updater.available {
@@ -601,4 +711,6 @@ struct SettingsView: View {
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size:11)).foregroundStyle(Color.secondary).fixedSize(horizontal:false,vertical:true)
     }
+    /// A setting and what it means, without a line between them.
+    private func pair(@ViewBuilder _ content: () -> some View) -> some View { VStack(alignment:.leading,spacing:5,content:content) }
 }

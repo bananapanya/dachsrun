@@ -264,13 +264,13 @@ struct ClipRow: View {
         HStack(spacing:10) {
             Group {
                 if clip.kind == .file, let path = clip.files.first { Picture(path:path,size:22) }
-                else { Symbol(name:clip.kind.symbol,chosen:chosen) }
+                else { Symbol(name:clip.kind.symbol,chosen:chosen,hue:clip.kind == .link ? .blue : clip.kind == .image ? .teal : .plain) }
             }.frame(width:26,height:26)
             Marked(text:clip.brief,query:model.query,chosen:chosen).font(Theme.font(13)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength:4)
-            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityLabel(t("고정","Pinned")) }
+            if clip.pinned { Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(chosen ? Color.onRowQuiet : .accent).accessibilityLabel(t("고정","Pinned")) }
             if index < 9 {
-                Text("⌘\(index+1)").font(Theme.font(11)).monospacedDigit().foregroundStyle(chosen ? Color.ink.opacity(0.85) : .muted).accessibilityHidden(true)
+                Text("⌘\(index+1)").font(Theme.font(11)).monospacedDigit().foregroundStyle(chosen ? Color.onRowQuiet : .muted).accessibilityHidden(true)
             }
         }
         .padding(.horizontal,8).frame(height:Self.height)
@@ -315,7 +315,7 @@ struct ClipView: View {
                 }
             }.frame(height:Self.body)
             Rule()
-            HStack(spacing:14) {
+            Foot(height:Self.foot) {
                 if !model.on { hint("↩",t("기록 켜기","Turn On History")) }
                 else if let warning = model.warning { Text(warning).font(Theme.font(11)).foregroundStyle(Color.orange).lineLimit(1) }
                 else if model.chosen != nil {
@@ -328,7 +328,7 @@ struct ClipView: View {
                 Spacer()
                 if model.on, model.count > 0 { Text(t("\(model.count.formatted())개","\(model.count.formatted()) \(model.count == 1 ? "item" : "items")")).font(Theme.font(11)).foregroundStyle(Color.muted) }
                 Button { model.close(); model.openSettings() } label: { hint("⌘,",t("설정","Settings")) }.buttonStyle(.plain)
-            }.padding(.horizontal,18).frame(height:Self.foot)
+            }
         }
         .frame(width:Self.size.width,height:Self.size.height)
         .sheet()
@@ -350,9 +350,9 @@ struct ClipView: View {
                 switch clip.kind {
                 case .text, .link:
                     // The start of a long text is enough to know it by.
-                    ScrollView { Text(String(clip.text.prefix(4000))).font(Theme.font(12.5)).frame(maxWidth:.infinity,alignment:.leading).padding(14) }
+                    ScrollView { Text(String(clip.text.prefix(4000))).font(Theme.font(12.5)).lineSpacing(3).frame(maxWidth:.infinity,alignment:.leading).padding(14) }
                 case .image:
-                    if let picture = model.picture, picture.id == clip.id { Image(nsImage:picture.image).resizable().scaledToFit().padding(14) }
+                    if let picture = model.picture, picture.id == clip.id { Image(nsImage:picture.image).resizable().scaledToFit().clipShape(Theme.skin.edge(6)).overlay(Theme.skin.edge(6).strokeBorder(Color.text.opacity(0.12))).padding(14) }
                     else { Color.clear }
                 case .file:
                     ScrollView {
