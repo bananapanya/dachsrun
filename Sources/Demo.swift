@@ -177,6 +177,8 @@ enum Demo {
                             ("word",t("뜻 산책","define dachshund")),("timer",t("타이머 25분 회의 준비","timer 25 min standup"))] {
             model.search(text); panel.fit(model.shown.count); save(name,panel)
         }
+        model.search(t("신제품","launch")); model.selected = model.shown.firstIndex { $0.kind == .file } ?? 0
+        model.toggleMenu(); model.type(t("ㅂㅅ","copy")); panel.fit(model.menu?.count ?? 0,menu:true); save("acts",panel)
         save("windows",narrow)
         model.pane = .look; save("themes",settings,on:.white)
     }
