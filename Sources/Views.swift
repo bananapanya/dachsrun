@@ -412,7 +412,7 @@ struct SettingsView: View {
             Toggle(t("다른 디스크의 파일도 찾기","Also find files on other disks"),isOn:$model.prefs.drives).disabled(!model.prefs.files)
             pair {
                 Toggle(t("브라우저 탭도 찾기","Also find browser tabs"),isOn:$model.prefs.tabs)
-                note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. 창을 옮길 때와 같은 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
+                note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. ‘\(Paster.permission)’ 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
             }
             if model.prefs.tabs, !clips.access { LabeledContent(t("탭을 읽는 권한","Permission to read tabs")) { Button(t("권한 허용…","Allow…")) { Reach.askControl() } } }
             pair {
@@ -512,7 +512,7 @@ struct SettingsView: View {
                 Picker(t("여는 곳","Opens in"),selection:$model.prefs.via) { ForEach(Via.allCases,id:\.self) { Text($0.name).tag($0) } }.disabled(!model.prefs.asks)
                 note(helperNote)
             }
-            note(t("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 갑니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 보내는 것은 직접 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.","What you type goes to that service only when you choose “Ask”. An app gets the question in a new chat, and you send it yourself. Gemini takes no question in its address, so it is copied to the clipboard first."))
+            note(t("입력한 글은 ‘물어보기’를 골랐을 때만 그 서비스로 전송합니다. 앱은 새 대화의 입력란에 질문을 넣어 두고, 전송은 직접 눌러야 합니다. Gemini는 질문을 주소로 받지 않아 클립보드에 복사한 뒤 엽니다.","What you type goes to that service only when you choose “Ask”. An app gets the question in a new chat, and you send it yourself. Gemini takes no question in its address, so it is copied to the clipboard first."))
         }
     }
     /// Which assistants have an app here, and what the other key does.
@@ -626,7 +626,7 @@ struct SettingsView: View {
         }
         Section {
             HStack(alignment:.top) {
-                note(t("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. ↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P로 고르고, ↩로 열고, ⌘1–9로 번호를 여는 키는 바꿀 수 없습니다.","Click a key to change it. ⌫ turns it off and esc cancels. The keys that move (↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P), open (↩) and open by number (⌘1–9) stay as they are."))
+                note(t("키를 눌러서 바꿉니다. ⌫로 끄고 esc로 취소합니다. 고르는 키(↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P), 여는 키(↩), 번호로 여는 키(⌘1–9)는 바꿀 수 없습니다.","Click a key to change it. ⌫ turns it off and esc cancels. The keys that move (↑ ↓ ⌘↑ ⌘↓ Tab ⌃N ⌃P), open (↩) and open by number (⌘1–9) stay as they are."))
                 Spacer()
                 Button(t("기본값 복원","Restore Defaults")) {
                     keyRefusal = ""; listRefusal = ""

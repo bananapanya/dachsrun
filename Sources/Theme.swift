@@ -152,7 +152,7 @@ enum Skin: String, Codable, CaseIterable {
         case .pixel: return t("계단 모서리, 굵은 테두리, 고정폭 글자에 아이콘도 도트로 그립니다.","Stepped corners, thick borders, monospaced letters, and icons drawn in dots.")
         case .terminal: return t("고정폭 글자와 초록 글씨, 가는 주사선입니다.","Monospaced green letters and faint scan lines.")
         case .dachs: return t("닥스훈트의 갈색입니다.","The brown of a dachshund.")
-        case .hanji: return t("한지에 먹과 인주입니다. 명조 글자를 쓰고, 어두울 때는 먹색 바탕입니다.","Ink and a red seal on Korean paper. Serif letters, and an ink-dark ground at night.")
+        case .hanji: return t("한지 바탕에 먹색 글자, 인주색 강조입니다. 글꼴은 명조이고, 어두울 때는 먹색 바탕입니다.","Ink and a red seal on Korean paper. Serif letters, and an ink-dark ground at night.")
         case .celadon: return t("청자의 옥색입니다.","The jade of Korean celadon.")
         case .forest: return t("이끼와 나뭇잎의 초록입니다.","The green of moss and leaves.")
         case .cherry: return t("벚꽃의 분홍입니다.","The pink of cherry blossom.")

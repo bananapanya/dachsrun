@@ -68,7 +68,7 @@ struct OwnSettings: View {
         }
         Section(t("스크립트와 단축어","Scripts and Apple Shortcuts")) {
             HStack(alignment:.top) {
-                note(t("폴더에 넣은 스크립트를 이름으로 실행합니다. 이름 뒤에 쓴 말은 스크립트에 넘깁니다. macOS 단축어 앱에서 만든 단축어도 이름으로 실행합니다. 스크립트는 이 Mac에서 할 수 있는 일을 모두 할 수 있으니 아는 것만 넣으세요.","Runs the scripts in this folder by their names and hands them what you type after the name. Shortcuts from the Shortcuts app run by their names as well. A script can do anything you can do on this Mac, so only add ones you know."))
+                note(t("폴더에 넣은 스크립트를 이름으로 실행합니다. 이름 뒤에 쓴 말은 스크립트에 넘깁니다. macOS 단축어 앱에서 만든 단축어도 이름으로 실행합니다. 스크립트는 이 Mac에서 할 수 있는 일을 모두 할 수 있으니 내용을 확인한 스크립트만 넣으세요.","Runs the scripts in this folder by their names and hands them what you type after the name. Shortcuts from the Shortcuts app run by their names as well. A script can do anything you can do on this Mac, so only add ones you know."))
                 Spacer()
                 Button(t("폴더 열기","Open Folder"),action:model.openScripts).fixedSize()
             }

@@ -107,7 +107,7 @@ enum Control: String, CaseIterable {
             }
             let on = get() != 0
             // Without another keyboard or mouse there would be no way to turn it on again.
-            guard !on || Self.agreed(t("Bluetooth를 끌까요?","Turn Bluetooth off?"),t("Bluetooth 키보드, 마우스, 이어폰의 연결이 끊깁니다. 다시 켜려면 다른 키보드나 마우스가 있어야 할 수 있습니다.","Bluetooth keyboards, mice and headphones are disconnected. You may need another keyboard or mouse to turn it on again.")) else { return "" }
+            guard !on || Self.agreed(t("Bluetooth를 끌까요?","Turn Bluetooth off?"),t("Bluetooth 키보드, 마우스, 이어폰의 연결이 끊깁니다. 다시 켜려면 유선 키보드나 마우스가 필요할 수 있습니다.","Bluetooth keyboards, mice and headphones are disconnected. You may need another keyboard or mouse to turn it on again.")) else { return "" }
             set(on ? 0 : 1)
             return on ? t("Bluetooth를 껐습니다","Bluetooth is off") : t("Bluetooth를 켰습니다","Bluetooth is on")
         }
