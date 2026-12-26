@@ -6,13 +6,13 @@ A launcher for the macOS menu bar that finds apps, files and settings from a few
 
 ## 설치
 
-1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.4.0/DachsRun-0.4.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
+1. [공증된 DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.5.0/DachsRun-0.5.0.dmg)를 열고 DachsRun을 응용 프로그램 폴더로 드래그하세요. DMG로 직접 업데이트할 때는 실행 중인 DachsRun을 먼저 종료하세요.
 2. DachsRun을 열면 처음 안내가 나옵니다. 그다음부터는 **⌥Space**로 엽니다.
 3. 창 옮기기, 바로 붙여넣기, 브라우저 탭 찾기를 쓰려면 처음 안내에서 권한을 허용하세요. 없어도 앱, 파일, 설정 검색과 계산은 됩니다.
 
 Mac을 켤 때마다 쓰려면 설정에서 **로그인 시 자동 실행**을 켜세요.
 
-To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.4.0/DachsRun-0.4.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
+To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.5.0/DachsRun-0.5.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.
 
 ## 검색
 
@@ -345,11 +345,11 @@ build/DachsRun.app/Contents/MacOS/DachsRun --check look
 build/DachsRun.app/Contents/MacOS/DachsRun --check reach
 ```
 
-배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.4.0` 같은 태그의 릴리스에 `DachsRun-0.4.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
+배포용 `bash release.sh`는 Developer ID Application 인증서, `NOTARY_PROFILE` 키체인 프로필, Python 3이 있어야 합니다. 두 아키텍처를 빌드하고 앱과 DMG를 각각 공증한 뒤 Gatekeeper로 검사합니다. GitHub에 올리지는 않습니다. 릴리스를 공개한 뒤 [소개 페이지](https://bananapanya.com/apps/dachsrun/)의 버전과 다운로드 링크는 `gh workflow run releases.yml --repo bananapanya/bananapanya.com`으로 맞춥니다. 업데이트는 `v0.5.0` 같은 태그의 릴리스에 `DachsRun-0.5.0.dmg`가 있어야 찾습니다. 배포 산출물이 있으면 다음 명령으로 검증과 교체를 임시 폴더의 복사본에 시험합니다.
 
 ```sh
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0" Sources/Tongue.swift Sources/Updater.swift Tests/UpdateTest.swift -o build/UpdateTest
-build/UpdateTest 0.4.0
+build/UpdateTest 0.5.0
 ```
 
 ## 라이선스
