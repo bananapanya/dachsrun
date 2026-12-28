@@ -511,17 +511,18 @@ enum Paster {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.025) { press(tries:tries-1,done) }
             return
         }
+        // With only some apps allowed, macOS drops keys that are not addressed to one of them.
+        let app = Reach.grant == .some ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil
         let source = CGEventSource(stateID:.combinedSessionState), key = Keyboard.code(typing:"v") ?? kVK_ANSI_V
         for down in [true,false] {
             let event = CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(key),keyDown:down)
             event?.flags = .maskCommand
-            event?.post(tap:.cgSessionEventTap)
+            if let app { event?.postToPid(app) } else { event?.post(tap:.cgSessionEventTap) }
         }
         done()
     }
     /// What the permission to press keys in other apps is called on this macOS.
-    static let permission: String = {
-        let system = ProcessInfo.processInfo.operatingSystemVersion
-        return (system.majorVersion,system.minorVersion) >= (27,3) ? t("시스템 및 앱 보호 기능 오버라이드","System & App Protection Override") : system.majorVersion >= 27 ? t("기기 제어 및 데이터 접근","Device Control and Data Access") : t("손쉬운 사용","Accessibility")
-    }()
+    static var permission: String { Grant.name(ProcessInfo.processInfo.operatingSystemVersion,scoped:Reach.questions.scoped) }
+    /// Whether ⌘V reaches the app in use.
+    static var able: Bool { Reach.may(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) }
 }

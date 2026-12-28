@@ -234,7 +234,7 @@ final class Remap {
 
 /// How the two are doing, for the settings.
 struct InputState: Equatable {
-    enum Wheel { case off, on, access, deck, failed }
+    enum Wheel { case off, on, access, partly, deck, failed }
     enum Hangul { case off, on, setup, karabiner, taken }
     var wheel = Wheel.off, hangul = Hangul.off
     /// The key macOS switches the input source with.
@@ -249,7 +249,8 @@ final class Inputs {
     func apply(_ prefs: Preferences) -> InputState {
         var state = InputState()
         if !prefs.scroll.on { wheel.stop() }
-        else if !Reach.control { wheel.stop(); state.wheel = .access }
+        // It stands between the devices and every app, so some of them are not enough.
+        else if Reach.grant != .all { wheel.stop(); state.wheel = Reach.control ? .partly : .access }
         else if Deck.scrolls { wheel.stop(); state.wheel = .deck }
         else { state.wheel = wheel.start(prefs.scroll) ? .on : .failed }
         guard let usage = prefs.hangul.usage else { remap.set(nil); return state }
@@ -274,8 +275,8 @@ struct InputSettings: View {
                 Toggle(t("고해상도 휠도 마우스로 처리","Treat a high-resolution wheel as a mouse"),isOn:$model.prefs.scroll.smooth).disabled(!model.prefs.scroll.on)
                 note(t("마우스 휠을 켰는데 방향이 그대로면 켜세요. Magic Mouse는 트랙패드로 칩니다.","Turn this on when the wheel still goes the old way. A Magic Mouse counts as a trackpad."))
             }
-            if model.inputs.wheel == .access { LabeledContent(t("방향을 바꾸는 권한","Permission to change the direction")) { Button(t("권한 허용…","Allow…")) { Reach.askControl() } } }
-            note(wheelNote,warns:[.access,.deck,.failed].contains(model.inputs.wheel))
+            if [.access,.partly].contains(model.inputs.wheel) { LabeledContent(t("방향을 바꾸는 권한","Permission to change the direction")) { GrantState(grant:model.inputs.wheel == .partly ? .some : .none) } }
+            note(wheelNote,warns:[.access,.partly,.deck,.failed].contains(model.inputs.wheel))
         }
         Section(t("한영 전환 키","Hangul Key")) {
             Picker(t("한영 전환 키","Hangul Key"),selection:$model.prefs.hangul) { ForEach(HangulKey.allCases,id:\.self) { Text($0.name).tag($0) } }
@@ -294,6 +295,7 @@ struct InputSettings: View {
         switch model.inputs.wheel {
         case .off, .on: return t("시스템 설정의 ‘자연스러운 스크롤’과 반대로 움직입니다. 마우스와 트랙패드를 따로 정할 수 있습니다.","Scrolls against what “Natural scrolling” in System Settings says. The mouse and the trackpad can differ.")
         case .access: return t("시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하면 바뀝니다.","It starts once DachsRun is allowed under “\(Paster.permission)” in System Settings.")
+        case .partly: return t("일부 앱만 허용되어 있어 쉬고 있습니다. 스크롤은 모든 앱을 거치므로 DachsRun에 모든 앱을 허용해야 합니다.","This rests because only some apps are allowed. Scrolling passes every app, so DachsRun needs all of them.")
         case .deck: return t("DachsDeck이 스크롤 방향을 바꾸고 있어 쉬고 있습니다. DachsDeck의 스크롤 설정을 끄거나 DachsDeck을 종료하면 여기 설정을 씁니다.","DachsDeck is already changing the direction, so this rests. Turn it off in DachsDeck or quit DachsDeck to use it here.")
         case .failed: return t("스크롤을 연결하지 못해 방향이 그대로입니다. DachsRun을 종료하고 다시 열어 보세요.","Scrolling could not be reached, so the direction is unchanged. Quit DachsRun and open it again.")
         }

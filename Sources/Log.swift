@@ -39,7 +39,7 @@ enum Log {
         #endif
         func state(_ on: Bool) -> String { on ? "on" : "off" }
         return (["DachsRun \(UpdatePackage.current)","macOS \(system.majorVersion).\(system.minorVersion).\(system.patchVersion) \(chip)","language \(Tongue.english ? "en" : "ko")",
-                 "displays \(NSScreen.screens.count)","control \(state(Reach.control)), screen recording \(state(Reach.pictures))",
+                 "displays \(NSScreen.screens.count)","control \(Reach.grant == .some ? "some apps" : state(Reach.control)), screen recording \(state(Reach.pictures))",
                  "files \(state(prefs.files)), tabs \(state(prefs.tabs)), clipboard \(state(prefs.clips)), theme \(prefs.skin.rawValue)",
                  "aliases \(prefs.nicks.count), places \(prefs.spots.count), snippets \(prefs.snips.count), item keys \(prefs.hots.count)",
                  "crash reports \(crashes().count)"] + (recent.isEmpty ? [] : ["",t("최근 오류","Recent errors")] + recent)).joined(separator:"\n")

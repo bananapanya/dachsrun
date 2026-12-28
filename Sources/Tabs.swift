@@ -82,7 +82,8 @@ enum Tabs {
         guard Reach.control else { done([],true); return }
         let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier.map(Browsers.known.contains) == true }
         DispatchQueue.global(qos:.userInitiated).async {
-            let lock = NSLock()
+            // Asking one that was not allowed could bring up a question of macOS.
+            let apps = Reach.grant == .all ? apps : apps.filter { Reach.may($0.bundleIdentifier) }, lock = NSLock()
             var found = [Int:[Tab]](), complete = true
             // One browser that does not answer must not hold back the others.
             DispatchQueue.concurrentPerform(iterations:apps.count) { index in

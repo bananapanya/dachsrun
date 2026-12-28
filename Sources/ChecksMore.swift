@@ -332,6 +332,50 @@ extension Checks {
 
     /// The app in English shows no Hangul of its own, and still finds what is typed in Korean.
     /// Made-up events and lists. The keys and the scrolling of this Mac are neither read nor changed.
+    /// Answers in the place of macOS, as 27.3 does with only some apps allowed.
+    static func grants() {
+        let before = Reach.questions, finder = "com.apple.finder", other = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first
+        defer { Reach.questions = before }
+        var asked = [String?](), trusted = true, open: Set<String> = [finder]
+        func answer(_ scoped: Bool) { Reach.questions = Grant.Questions(scoped:scoped,trusted:{ trusted },allowed:scoped ? { open.contains($0) } : nil,ask:{ asked.append($0) }) }
+        func system(_ major: Int, _ minor: Int) -> OperatingSystemVersion { OperatingSystemVersion(majorVersion:major,minorVersion:minor,patchVersion:0) }
+        check(!Grant.scopes(system(27,2)) && Grant.scopes(system(27,3)) && Grant.scopes(system(28,0)) && !Grant.scopes(system(26,9)),"single apps are known from 27.3 on")
+        let names = [(system(14,0),false),(system(27,2),false),(system(27,3),true),(system(28,0),true)].map { Grant.name($0.0,scoped:$0.1) }
+        check(Set(names).count == 3 && names[2] == names[3],"the list has three names")
+        check(Grant.every == "*" || Grant.scopes(ProcessInfo.processInfo.operatingSystemVersion),"every app has a name of its own")
+
+        answer(false)
+        check(Reach.grant == .all && Reach.control && Reach.may(finder) && Reach.may(nil as String?) && Grant.none.steps == nil,"before that a yes is for every app")
+        trusted = false
+        check(Reach.grant == .none && !Reach.control && !Reach.may(finder),"and a no as well")
+        check(Reach.refusal("없음") == "없음" && asked == [nil],"without any permission macOS is asked for all")
+        answer(true); asked = []
+        check(Reach.grant == .none && Grant.none.steps != nil && Grant.some.steps != nil && Grant.none.steps != Grant.some.steps && Grant.all.steps == nil,"from 27.3 on the way there has to be told")
+
+        trusted = true
+        check(Reach.grant == .some && Reach.control && Reach.may(finder) && !Reach.may("com.apple.dock") && !Reach.may(nil as String?),"some apps are no yes for the others")
+        check(Reach.refusal("없음").map { $0 != "없음" } == true && asked == [nil],"what goes to no app in particular needs all of them")
+        asked = []
+        if let other {
+            let text = Reach.excuse(other.processIdentifier,"없음")
+            check(text != nil && text != "없음" && text?.contains(other.localizedName ?? "?") == true && asked.isEmpty,"an app that was left out is named, and nobody is asked")
+            check(Reach.refusal(other.processIdentifier,"없음") == text && asked == ["com.apple.dock"],"unless something was wanted of it")
+            check(Reach.titles([other.processIdentifier]).isEmpty,"its windows are not read")
+        } else { check(false,"the Dock runs") }
+        asked = []
+        if let own = NSRunningApplication.runningApplications(withBundleIdentifier:finder).first {
+            check(Reach.excuse(own.processIdentifier,"없음") == nil && Reach.refusal(own.processIdentifier,"없음") == nil && asked.isEmpty,"one that was allowed needs nothing")
+        }
+        var prefs = Preferences(); prefs.scroll = Scrolling(wheel:true)
+        let store = UserDefaults(suiteName:"com.bananapanya.dachsrun.grants")!, inputs = Inputs(store)
+        defer { inputs.stop(); store.removePersistentDomain(forName:"com.bananapanya.dachsrun.grants") }
+        check(inputs.apply(prefs).wheel == .partly,"the wheel rests with only some apps")
+        check(Control.play.run() != "" && asked == [nil],"and no key for playback is sent")
+        trusted = false
+        check(inputs.apply(prefs).wheel == .access,"and without any")
+        trusted = true; open.insert(Grant.every)
+        check(Reach.grant == .all && Reach.may("com.apple.dock") && Reach.refusal("없음") == nil,"every app is every app")
+    }
     static func inputs() {
         func event(pixels: Bool = false) -> CGEvent {
             let event = CGEvent(scrollWheelEvent2Source:nil,units:pixels ? .pixel : .line,wheelCount:2,wheel1:2,wheel2:-3,wheel3:0)!

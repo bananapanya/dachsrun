@@ -153,9 +153,7 @@ enum Desks {
 
 /// Reaching into windows of other apps, once the user allows it.
 enum Reach {
-    static var control: Bool { AXIsProcessTrusted() }
     static var pictures: Bool { CGPreflightScreenCaptureAccess() }
-    static func askControl() { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary) }
 
     private static let number = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"_AXUIElementGetWindow")
         .map { unsafeBitCast($0,to:(@convention(c) (AXUIElement,UnsafeMutablePointer<CGWindowID>) -> AXError).self) }
@@ -181,6 +179,7 @@ enum Reach {
         guard Desks.holds(window.id) else { return false }
         let app = NSRunningApplication(processIdentifier:window.pid)
         if app?.isHidden == true { app?.unhide() }
+        let control = may(app?.bundleIdentifier)
         if control, let node = element(window) {
             lift(node)
             app?.activate()
@@ -194,7 +193,7 @@ enum Reach {
     static func bring(_ window: Win) {
         if !raise(window) { NSRunningApplication(processIdentifier:window.pid)?.activate() }
         // The app tells of the window once its desktop is in view, and only then can it be put before the others.
-        if control { lift(window,tries:12) }
+        if may(window.pid) { lift(window,tries:12) }
     }
     private static func lift(_ node: AXUIElement) {
         if flag(node,kAXMinimizedAttribute) { AXUIElementSetAttributeValue(node,kAXMinimizedAttribute as CFString,kCFBooleanFalse) }
@@ -255,8 +254,14 @@ enum Reach {
     /// Lays a window where it was asked to go. Nil when it is there, or the reason it is not.
     private static var origins = Origins()
     static func lay(_ node: AXUIElement?, _ snap: Snap) -> String? {
-        guard control else { askControl(); return t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings") }
-        guard let node, let now = frame(node) else { return t("옮길 창이 없습니다","There is no window to move") }
+        // An app that may not be reached tells of no window, so without one the app in front is meant.
+        var owner: pid_t = 0
+        if let node { AXUIElementGetPid(node,&owner) } else { owner = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
+        if !control || (owner != 0 && owner != getpid()), let problem = refusal(owner,t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings")) { return problem }
+        guard let node, let now = frame(node) else {
+            // An app that is set to ask first refuses until the user has answered macOS.
+            return node == nil && grant == .some ? t("창을 읽지 못했습니다. macOS가 물으면 허용한 뒤 다시 하세요","The window could not be read. If macOS asks, allow it and try again") : t("옮길 창이 없습니다","There is no window to move")
+        }
         guard !flag(node,"AXFullScreen") else { return t("전체 화면은 옮길 수 없습니다","Full screen windows cannot be moved") }
         let areas = NSScreen.screens.map(usable)
         var id: CGWindowID = 0
@@ -287,7 +292,8 @@ enum Reach {
     /// The names of the windows of some apps, for when the list of the window server comes without. Asks every app, so not on the main thread.
     static func titles(_ apps: [pid_t]) -> [CGWindowID:String] {
         guard control, let number else { return [:] }
-        let lock = NSLock()
+        // Asking one that was not allowed could bring up a question of macOS.
+        let apps = grant == .all ? apps : apps.filter(may), lock = NSLock()
         var all = [CGWindowID:String]()
         // One app that does not answer must not hold back the others.
         DispatchQueue.concurrentPerform(iterations:apps.count) { index in

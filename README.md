@@ -10,6 +10,8 @@ A launcher for the macOS menu bar that finds apps, files and settings from a few
 2. DachsRun을 열면 처음 안내가 나옵니다. 그다음부터는 **⌥Space**로 엽니다.
 3. 창 옮기기, 바로 붙여넣기, 브라우저 탭 찾기를 쓰려면 처음 안내에서 **손쉬운 사용** 권한을 허용하세요. macOS 27.0~27.2에서는 이름이 ‘기기 제어 및 데이터 접근’, 27.3부터는 ‘시스템 및 앱 보호 기능 오버라이드’입니다. 이 문서에서는 모두 ‘손쉬운 사용 권한’으로 씁니다. 허용하지 않아도 앱, 파일, 설정 검색과 계산은 됩니다.
 
+   macOS 27.3부터는 권한을 묻는 창이 뜨지 않고, 목록에 직접 추가해야 합니다. **허용…**을 누르면 시스템 설정의 그 목록이 열립니다. 목록 아래의 **＋**를 눌러 DachsRun을 고르고 **시스템 보호 기능 오버라이드**를 누르세요. **앱 선택**을 누르면 고른 앱에서만 창 옮기기, 붙여넣기, 탭 찾기가 되고, 휠 방향, 재생 조작, 다른 데스크탑으로 보내기는 되지 않습니다. 27.2까지 허용해 둔 권한은 업데이트한 뒤에도 그대로 쓸 수 있습니다.
+
 Mac을 켤 때마다 쓰려면 설정에서 **로그인 시 자동 실행**을 켜세요.
 
 To install, open the [notarized DMG](https://github.com/bananapanya/dachsrun/releases/download/v0.7.0/DachsRun-0.7.0.dmg) and drag DachsRun to Applications. Press ⌥Space to open it.

@@ -369,6 +369,7 @@ struct SettingsView: View {
     @LocalState private var cleared = false
     @LocalState private var login = LoginItem.on
     @LocalState private var loginNote = LoginItem.note
+    @LocalState private var grant = Reach.grant
     @LocalState private var keyRefusal = ""
     @LocalState private var listRefusal = ""
     @LocalState private var hotRefusal = ""
@@ -392,7 +393,7 @@ struct SettingsView: View {
         }
         .frame(width:Self.size.width,height:height)
         .tint(Theme.skin.system && Theme.tint == .system ? nil : Color.accent)
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login = LoginItem.on; loginNote = LoginItem.note; clips.access = Reach.control }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login = LoginItem.on; loginNote = LoginItem.note; grant = Reach.grant }
     }
 
     @ViewBuilder private var general: some View {
@@ -415,7 +416,7 @@ struct SettingsView: View {
                 Toggle(t("브라우저 탭도 찾기","Also find browser tabs"),isOn:$model.prefs.tabs)
                 note(t("열려 있는 브라우저의 탭을 제목으로 찾습니다. ‘\(Paster.permission)’ 권한을 쓰고, 탭 제목은 저장하지 않습니다.","Finds the tabs of open browsers by title. It takes the same permission as moving windows. Tab titles are not kept."))
             }
-            if model.prefs.tabs, !clips.access { LabeledContent(t("탭을 읽는 권한","Permission to read tabs")) { Button(t("권한 허용…","Allow…")) { Reach.askControl() } } }
+            if model.prefs.tabs, grant != .all { LabeledContent(t("탭을 읽는 권한","Permission to read tabs")) { GrantState(grant:grant) } }
             pair {
                 Toggle(t("자주 여는 항목을 위로","Put what you open often first"),isOn:$model.prefs.learns)
                 HStack {
@@ -594,7 +595,7 @@ struct SettingsView: View {
                     .frame(width:130,height:24)
             }
             if !keyRefusal.isEmpty { note(keyRefusal) }
-            if !Reach.control { note(t("⇧⌘Space나 ⌥⌘Space처럼 macOS가 쓰는 키를 누르려면 손쉬운 사용 권한이 필요합니다. 권한이 없으면 macOS가 먼저 가져갑니다.","Keys that macOS uses, such as ⇧⌘Space or ⌥⌘Space, can be pressed here only with the Accessibility permission. Without it macOS takes them first.")) }
+            if grant != .all { note(t("⇧⌘Space나 ⌥⌘Space처럼 macOS가 쓰는 키를 누르려면 ‘\(Paster.permission)’ 권한이 필요합니다. 권한이 없으면 macOS가 먼저 가져갑니다.","Keys that macOS uses, such as ⇧⌘Space or ⌥⌘Space, can be pressed here only with DachsRun allowed under “\(Paster.permission)”. Without it macOS takes them first.")) }
             ForEach([model.keyNote,model.windowsNote,model.clipNote].filter { !$0.isEmpty },id:\.self) { note($0) }
             if !model.prefs.clips { note(t("클립보드 기록의 단축키는 기록을 켠 동안에만 씁니다.","The hotkey for the clipboard history works only while the history is on.")) }
         }
@@ -679,9 +680,10 @@ struct SettingsView: View {
         Section(t("붙여넣기","Pasting")) {
             pair {
                 LabeledContent(t("쓰던 앱에 바로 붙여넣기","Paste into the app you were using")) {
-                    if clips.access { Text(t("허용됨","Allowed")).foregroundStyle(Color.secondary) } else { Button(t("권한 허용…","Allow…")) { Reach.askControl() } }
+                    GrantState(grant:grant)
                 }
                 note(t("시스템 설정의 개인정보 보호 및 보안에서 ‘\(Paster.permission)’에 DachsRun을 허용하면 ↩로 바로 붙여넣습니다. ⌘V를 대신 누르는 데 씁니다. 허용하지 않으면 복사까지만 하고 ⌘V는 직접 누릅니다.","With DachsRun allowed under “\(Paster.permission)” in Privacy & Security, ↩ pastes right away. It is used to press ⌘V for you. Without it the item is copied and you press ⌘V yourself."))
+                if let steps = grant.steps { note(steps) }
             }
         }
     }

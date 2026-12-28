@@ -515,7 +515,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard NSPasteboard.general.setString(text,forType:.string) else { toast(t("복사하지 못했습니다","Could not be copied")); return }
         // It is one of the texts kept here already, so it is no new copy.
         watcher.skip(NSPasteboard.general.changeCount)
-        guard Reach.control else { toast(t("복사했습니다 · ⌘V로 붙여넣으세요","Copied · paste it with ⌘V")); return }
+        guard Paster.able else { toast(t("복사했습니다 · ⌘V로 붙여넣으세요","Copied · paste it with ⌘V")); return }
         DispatchQueue.main.asyncAfter(deadline:.now()+0.06) { Paster.press() }
     }
     private func openScripts() {
@@ -536,6 +536,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.isReleasedWhenClosed = false
             welcome = window
         }
+        welcome?.setContentSize(WelcomeView.size)
         welcome?.contentView = NSHostingView(rootView:WelcomeView(model:model,attempt:{ [weak self] in self?.show(); self?.model.search($0) },done:{ [weak self] in self?.welcome?.close(); self?.show() }))
         if welcome?.isVisible != true { welcome?.center() }
         NSApp.activate()
@@ -638,13 +639,13 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Windows
 
     private func go(_ window: Win) {
-        if window.state == .docked, !Reach.control { Reach.askControl(); toast(t("최소화한 창을 꺼내려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring back a minimized window, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
+        if window.state == .docked, let problem = Reach.refusal(window.pid,t("최소화한 창을 꺼내려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring back a minimized window, allow DachsRun under “\(Paster.permission)” in System Settings")) { toast(problem); return }
         if !Reach.focus(window) { toast(t("‘\(window.name)’ 창은 이미 닫혔습니다","The window “\(window.name)” has been closed")) }
-        else if !Reach.control { toast(t("고른 창을 맨 앞에 놓으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring the chosen window to the front, allow DachsRun under “\(Paster.permission)” in System Settings")) }
+        else if let excuse = Reach.excuse(window.pid,t("고른 창을 맨 앞에 놓으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To bring the chosen window to the front, allow DachsRun under “\(Paster.permission)” in System Settings")) { toast(excuse) }
     }
     /// Puts a window somewhere and goes to it, or closes it.
     private func arrange(_ window: Win, _ how: Act) {
-        guard Reach.control else { hide(); Reach.askControl(); toast(t("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move or close windows, allow DachsRun under “\(Paster.permission)” in System Settings")); return }
+        if let problem = Reach.refusal(window.pid,t("창을 옮기거나 닫으려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move or close windows, allow DachsRun under “\(Paster.permission)” in System Settings")) { hide(); toast(problem); return }
         guard let snap = how.snap else {
             if how == .shut, !Reach.close(window) { toast(t("‘\(window.name)’ 창을 닫지 못했습니다","The window “\(window.name)” could not be closed")) }
             // One that asks whether to save is still there after that, and stays in the list.
@@ -729,7 +730,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !carrying else { return }
         hide()
         hideWindows()
-        clips.access = Reach.control
+        clips.access = Paster.able
         if clips.on { watcher.look(); checkBoard() }
         clips.show()
         clipPanel.place()
@@ -776,6 +777,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// The overview steps aside, as it would lie over the window, and comes back with the outcome.
     private func carry(_ window: Win, to desk: Desk) {
+        // The mouse and the keys that do it go to no app in particular.
+        if let problem = Reach.refusal(t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings")) { hideWindows(); toast(problem); return }
         guard !carrying else { return }
         carrying = true
         let place = desk.title(overview.displays)
@@ -790,6 +793,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     /// To the other display. The window keeps its place there as far as it fits.
     private func move(_ window: Win, to desk: Desk) -> Bool {
+        if let problem = Reach.refusal(window.pid,t("창을 옮기려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","To move windows, allow DachsRun under “\(Paster.permission)” in System Settings")) { toast(problem); return false }
         guard let from = Reach.area(CGPoint(x:window.bounds.midX,y:window.bounds.midY)), let to = Desks.area(desk) else { return false }
         return Reach.move(window,to:Reach.fit(window.bounds,from:from,to:to))
     }
@@ -802,7 +806,6 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // Made again each time, so that the login item is current. So are the browsers that can be chosen.
         model.load(after:5)
-        clips.access = Reach.control
         settings?.contentView = NSHostingView(rootView:SettingsView(model:model,updater:model.updater,clips:clips,held:clips.history.saved ? nil : Vault.holds(vault.folder),
                                                                     clear:{ [weak self] in self?.clearClips() },
                                                                     share:{ [weak self] in self?.share($0) },shared:sync.folder))

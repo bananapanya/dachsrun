@@ -2,11 +2,13 @@ import SwiftUI
 
 /// The first thing seen: how to open the search, what to try, and what each permission is for. Nothing here has to be done.
 struct WelcomeView: View {
-    static let size = CGSize(width:560,height:735)
+    /// Taller where it has to say how to allow DachsRun.
+    static var size: CGSize { CGSize(width:560,height:Reach.grant.steps == nil ? 735 : 800) }
+    private let size = Self.size
     @ObservedObject var model: RunModel
     var attempt: (String) -> Void = { _ in }
     var done: () -> Void = {}
-    @LocalState private var control = Reach.control
+    @LocalState private var grant = Reach.grant
     @LocalState private var pictures = Reach.pictures
     @LocalState private var login = LoginItem.on
     private static var tries: [(String,String)] {
@@ -34,7 +36,8 @@ struct WelcomeView: View {
                     }
                 }
                 Section(t("권한","Permissions")) {
-                    line(Paster.permission,t("창 옮기기, 붙여넣기, 브라우저 탭 찾기에 씁니다","To move windows, paste and find browser tabs"),control) { Reach.askControl() }
+                    line(Paster.permission,t("창 옮기기, 붙여넣기, 브라우저 탭 찾기에 씁니다","To move windows, paste and find browser tabs"),grant == .all,partly:grant == .some) { Reach.askControl() }
+                    if let steps = grant.steps { Text(steps).font(.system(size:11)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
                     line(t("화면 기록","Screen Recording"),t("창 제목, 미리보기, 화면 캡처에 씁니다. 캡처를 고를 때만 화면을 남깁니다","For window titles, previews and captures. A picture is kept only when you capture"),pictures) { _ = CGRequestScreenCaptureAccess() }
                     Text(t("없어도 앱, 파일, 설정, 계산은 됩니다. 나중에 필요할 때 다시 묻습니다.","Apps, files, settings and sums work without them. You are asked again when one is needed.")).font(.system(size:11)).foregroundStyle(.secondary)
                 }
@@ -50,14 +53,14 @@ struct WelcomeView: View {
                 Button(t("시작하기","Start"),action:done).keyboardShortcut(.defaultAction)
             }.padding(.horizontal,20).padding(.vertical,14)
         }
-        .frame(width:Self.size.width,height:Self.size.height)
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in control = Reach.control; pictures = Reach.pictures; login = LoginItem.on }
+        .frame(width:size.width,height:size.height)
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in grant = Reach.grant; pictures = Reach.pictures; login = LoginItem.on }
     }
-    private func line(_ name: String, _ what: String, _ given: Bool, _ ask: @escaping () -> Void) -> some View {
+    private func line(_ name: String, _ what: String, _ given: Bool, partly: Bool = false, _ ask: @escaping () -> Void) -> some View {
         HStack {
             VStack(alignment:.leading,spacing:2) { Text(name); Text(what).font(.system(size:11)).foregroundStyle(.secondary) }
             Spacer()
-            if given { Label(t("허용됨","Allowed"),systemImage:"checkmark.circle.fill").foregroundStyle(.green) } else { Button(t("허용…","Allow…"),action:ask) }
+            if given { Label(t("허용됨","Allowed"),systemImage:"checkmark.circle.fill").foregroundStyle(.green) } else { if partly { Text(t("일부 앱만 허용됨","Some apps only")).foregroundStyle(.orange) }; Button(partly ? t("모두 허용…","Allow All…") : t("허용…","Allow…"),action:ask) }
         }.accessibilityElement(children:.combine)
     }
 }

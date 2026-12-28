@@ -77,10 +77,7 @@ enum Control: String, CaseIterable {
             if self == .louder, Sound.muted == true { _ = Sound.mute(false) }
             return t("볼륨 \(Int((wanted*100).rounded()))%","Volume \(Int((wanted*100).rounded()))%")
         case .play, .next, .previous:
-            guard Reach.control else {
-                Reach.askControl()
-                return t("재생을 조작하려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","Allow DachsRun under “\(Paster.permission)” in System Settings to control playback")
-            }
+            if let problem = Reach.refusal(t("재생을 조작하려면 시스템 설정의 ‘\(Paster.permission)’에서 DachsRun을 허용하세요","Allow DachsRun under “\(Paster.permission)” in System Settings to control playback")) { return problem }
             Self.press(self == .play ? NX_KEYTYPE_PLAY : self == .next ? NX_KEYTYPE_NEXT : NX_KEYTYPE_PREVIOUS)
             return ""
         case .dark:

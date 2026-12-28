@@ -294,6 +294,18 @@ enum Demo {
         guide.contentView = NSHostingView(rootView:WelcomeView(model:model).background(Color(nsColor:.windowBackgroundColor)))
         guide.setFrameOrigin(CGPoint(x:-30000,y:-30000)); guide.orderBack(nil)
         save("Welcome",guide)
+        // As macOS 27.3 has it, with no app allowed yet and with only some.
+        let asked = Reach.questions
+        for (name,given) in [("WelcomeOverride",false),("WelcomeSomeApps",true)] {
+            Reach.questions = Grant.Questions(scoped:true,trusted:{ given },allowed:{ _ in false },ask:{ _ in })
+            guide.setContentSize(WelcomeView.size)
+            guide.contentView = NSHostingView(rootView:WelcomeView(model:model).background(Color(nsColor:.windowBackgroundColor)))
+            save(name,guide)
+        }
+        settings.contentView = NSHostingView(rootView:SettingsView(height:tall,model:model,updater:model.updater,clips:clips))
+        model.pane = .clips; save("SettingsSomeApps",settings)
+        Reach.questions = asked
+        settings.contentView = NSHostingView(rootView:SettingsView(height:tall,model:model,updater:model.updater,clips:clips))
         model.pane = .look; save("SettingsLook",settings)
         model.pane = .web; save("SettingsWeb",settings)
         model.pane = .keys; save("SettingsKeys",settings)
