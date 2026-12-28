@@ -143,6 +143,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var leaving: (apps: [NSRunningApplication], at: Date)?
     /// Scripts and files that are still being worked on.
     private var jobs = 0
+    /// Only one picture is taken at a time.
+    private var capturing = false
 
     static func main() {
         let app = NSApplication.shared, delegate = DachsRun()
@@ -446,6 +448,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .snap(let snap): if let problem = Reach.lay(Reach.current(),snap) { toast(problem) }
         case .looks: model.pane = .look; showSettings()
         case .control(let control): let text = control.run(); if !text.isEmpty { toast(text) }
+        case .capture(let one): capture(one)
         case .volume(let amount): toast(Control.set(amount))
         case .paste(let text): paste(entry.kind == .snip ? Snip.filled(text,copied:NSPasteboard.general.string(forType:.string)) : text)
         // The search goes on with it and never comes here.
@@ -471,6 +474,30 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         jobs += 1
         start { [weak self] text in over = true; self?.jobs -= 1; self?.toast(text) }
         DispatchQueue.main.asyncAfter(deadline:.now()+1.5) { [weak self] in if !over { self?.toast(waits) } }
+    }
+    /// Takes a picture of the screen. The user may choose for as long as they like, so nothing is said until it is done.
+    private func capture(_ one: Capture) {
+        guard one != .tools else { open(Capture.app); return }
+        guard !capturing else { return }
+        guard Reach.pictures else {
+            _ = CGRequestScreenCaptureAccess()
+            toast(t("캡처하려면 시스템 설정의 ‘화면 기록’에서 DachsRun을 허용하세요","To capture the screen, allow DachsRun under “Screen Recording” in System Settings"))
+            return
+        }
+        guard let screen = Screen.pointer, let first = NSScreen.screens.first else { return }
+        let place = Capture.place(screen.frame,first.frame.maxY)
+        // Nothing of DachsRun should be in the picture, and the search has only just been closed.
+        toastPanel?.orderOut(nil)
+        capturing = true
+        jobs += 1
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { [weak self] in
+            guard let self else { return }
+            one.run(self.model.prefs.pictures,place) { [weak self] text in
+                self?.capturing = false
+                self?.jobs -= 1
+                if let text { self?.toast(text) }
+            }
+        }
     }
     /// Does something to a file and says how it went. One that goes to another disk is copied there, which may take minutes.
     private func work(_ waits: String, _ job: @escaping () throws -> String) {

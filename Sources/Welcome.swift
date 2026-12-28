@@ -35,7 +35,7 @@ struct WelcomeView: View {
                 }
                 Section(t("권한","Permissions")) {
                     line(Paster.permission,t("창 옮기기, 붙여넣기, 브라우저 탭 찾기에 씁니다","To move windows, paste and find browser tabs"),control) { Reach.askControl() }
-                    line(t("화면 기록","Screen Recording"),t("창 제목과 미리보기에 씁니다. 화면을 저장하지 않습니다","For window titles and previews. Nothing is recorded"),pictures) { _ = CGRequestScreenCaptureAccess() }
+                    line(t("화면 기록","Screen Recording"),t("창 제목, 미리보기, 화면 캡처에 씁니다. 캡처를 고를 때만 화면을 남깁니다","For window titles, previews and captures. A picture is kept only when you capture"),pictures) { _ = CGRequestScreenCaptureAccess() }
                     Text(t("없어도 앱, 파일, 설정, 계산은 됩니다. 나중에 필요할 때 다시 묻습니다.","Apps, files, settings and sums work without them. You are asked again when one is needed.")).font(.system(size:11)).foregroundStyle(.secondary)
                 }
                 Section {

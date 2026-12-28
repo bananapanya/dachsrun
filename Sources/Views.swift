@@ -425,6 +425,13 @@ struct SettingsView: View {
                 }
             }
         }
+        Section(t("화면 캡처","Screen Capture")) {
+            pair {
+                Picker(t("캡처한 그림","Captured pictures"),selection:$model.prefs.pictures) { ForEach(Keeping.allCases,id:\.self) { Text($0.name).tag($0) } }.pickerStyle(.segmented)
+                note(t("‘영역 캡처’, ‘창 캡처’, ‘전체 화면 캡처’를 입력해 찍습니다. 단축키는 설정 › 단축키에서 정합니다. 파일은 macOS에서 정한 스크린샷 폴더에 저장하고, 정한 곳이 없으면 데스크탑에 저장합니다.","Type “capture area”, “capture window” or “capture screen”. Give them hotkeys under Hotkeys. Files go to the folder macOS keeps screenshots in, or to the desktop."))
+            }
+            if !Reach.pictures { LabeledContent(t("화면을 캡처하는 권한","Permission to capture the screen")) { Button(t("권한 허용…","Allow…")) { _ = CGRequestScreenCaptureAccess() } } }
+        }
         Section(t("타이머","Timers")) {
             pair {
                 Toggle(t("메뉴 막대에 남은 시간 보기","Show the time left in the menu bar"),isOn:$model.prefs.countdown)
@@ -610,6 +617,7 @@ struct SettingsView: View {
                 Spacer()
                 Menu(t("추가","Add")) {
                     Menu(t("창 배치","Window Placement")) { ForEach(Catalog.snaps) { one in Button(one.title) { model.addHot(one) } } }
+                    Menu(t("화면 캡처","Screen Capture")) { ForEach(Catalog.captures) { one in Button(one.title) { model.addHot(one) } } }
                     Menu(t("시스템 조작","System Control")) { ForEach(Catalog.controls) { one in Button(one.title) { model.addHot(one) } } }
                     Menu(t("앱","Apps")) { ForEach(model.installed.filter { $0.kind == .app }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { one in Button(one.title) { model.addHot(one) } } }
                     Menu(t("스니펫과 스크립트","Snippets and Scripts")) { ForEach(model.catalog.filter { [.snip,.script,.spot].contains($0.kind) }) { one in Button(one.title) { model.addHot(one) } } }

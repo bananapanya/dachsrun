@@ -109,7 +109,7 @@ extension Entry {
     var verb: String {
         switch action {
         case .copy: return t("결과 복사","Copy Result")
-        case .power, .update, .leave, .snap, .control, .script, .shortcut: return t("실행","Run")
+        case .power, .update, .leave, .snap, .control, .capture, .script, .shortcut: return t("실행","Run")
         case .volume: return t("바꾸기","Set")
         case .paste: return t("붙여넣기","Paste")
         case .word: return t("사전에서 보기","Open in Dictionary")

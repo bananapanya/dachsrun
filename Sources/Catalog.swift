@@ -27,7 +27,7 @@ struct Entry: Identifiable {
     enum Kind { case app, pane, sum, link, web, ask, command, file, spot, tab, window, snip, emoji, script, word, alarm }
     enum Icon { case file(String), symbol(String), text(String), color(NSColor) }
     enum Action: Equatable { case app(URL), pane(String), copy(String), open(URL), ask(Assistant,String), windows, clips, file(URL), power(Power), settings, update, leave, looks, skin(Skin), look(Look), tab(Tab), window(Win), snap(Snap),
-                                  control(Control), volume(Int), paste(String), type(String), script(URL,String), shortcut(String), scripts, welcome, report,
+                                  control(Control), capture(Capture), volume(Int), paste(String), type(String), script(URL,String), shortcut(String), scripts, welcome, report,
                                   word(String,String), alarm(Bell.Wanted), unset(String) }
     let id: String
     let kind: Kind
@@ -52,8 +52,9 @@ struct Entry: Identifiable {
 
 /// Installed apps and System Settings, read from the usual folders. Nothing is written to disk.
 enum Catalog {
-    static func scan() -> [Entry] { commands + controls + snaps + themes + apps() + panes(installed()) + Scripts.entries() + Shortcuts.entries() }
+    static func scan() -> [Entry] { commands + captures + controls + snaps + themes + apps() + panes(installed()) + Scripts.entries() + Shortcuts.entries() }
     static let controls = Control.offered.map(\.entry)
+    static let captures = Capture.allCases.map(\.entry)
     /// Moves the window that was in use when the search opened.
     static let snaps = Snap.allCases.map(\.entry)
     static let windows = Entry(id:"command:windows",kind:.command,title:t("열린 창 보기","Open Windows"),detail:"DachsRun",icon:.symbol("rectangle.3.group"),action:.windows,

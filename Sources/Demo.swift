@@ -8,7 +8,7 @@ enum Demo {
         .app(name,others + Catalog.names(bundle,[name] + others),bundle:bundle,url:URL(fileURLWithPath:path))
     }
     static func catalog() -> [Entry] {
-        Catalog.commands + Catalog.controls + Catalog.snaps + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
+        Catalog.commands + Catalog.captures + Catalog.controls + Catalog.snaps + Catalog.themes + [app("Safari","com.apple.Safari","/Applications/Safari.app"),app("메모","com.apple.Notes","/System/Applications/Notes.app",["Notes"]),
          app("계산기","com.apple.calculator","/System/Applications/Calculator.app",["Calculator"]),app("캘린더","com.apple.iCal","/System/Applications/Calendar.app",["Calendar"]),
          app("Google Chrome","com.google.Chrome","/Applications/Google Chrome.app",["Chrome"]),app("시스템 설정","com.apple.systempreferences","/System/Applications/System Settings.app",["System Settings"]),
          app("Visual Studio Code","com.microsoft.VSCode","/Applications/Visual Studio Code.app",["Code"]),app("DachsDeck","com.bananapanya.dachsdeck","/Applications/DachsDeck.app"),

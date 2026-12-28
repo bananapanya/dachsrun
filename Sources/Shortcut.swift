@@ -74,7 +74,9 @@ struct Shortcut: Codable, Equatable {
         // ⇧ and ⌥ type letters. ⌥Space only types another space, which nobody misses.
         // ⌘Space is Spotlight's, no app's own, and free once it is turned off there.
         if code == kVK_Space, flags == cmdKey || strong == optionKey { return nil }
-        if strong == 0 || strong == optionKey { return t("⌘나 ⌃와 함께 누르세요.","Press it together with ⌘ or ⌃.") }
+        // ⌥⇧ with a letter types a sign that few people use, so it is theirs to give up. With an arrow or ⌫ it selects or deletes words.
+        if flags == optionKey | shiftKey, Self.named[code] == nil { return nil }
+        if strong == 0 || strong == optionKey { return t("⌘나 ⌃, 또는 ⌥⇧와 함께 누르세요.","Press it together with ⌘, ⌃ or ⌥⇧.") }
         if flags == cmdKey { return t("⌘와 키 하나는 앱마다 쓰는 단축키입니다. ⇧, ⌥, ⌃ 가운데 하나를 더하세요.","Apps use ⌘ with a single key themselves. Add ⇧, ⌥ or ⌃.") }
         return nil
     }

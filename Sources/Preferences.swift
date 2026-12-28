@@ -153,6 +153,8 @@ struct Preferences: Codable, Equatable {
     var clipKey = Shortcut.clips
     /// How long a copy stays. 0 keeps it until there are too many.
     var clipDays = 30
+    /// Where a picture of the screen goes.
+    var pictures = Keeping.clipboard
     /// Which way the wheel and the trackpad go.
     var scroll = Scrolling()
     /// The key that switches between Hangul and English.
@@ -196,6 +198,7 @@ struct Preferences: Codable, Equatable {
         clips = value(.clips,clips)
         clipKey = value(.clipKey,clipKey)
         clipDays = value(.clipDays,clipDays)
+        pictures = value(.pictures,pictures)
         scroll = value(.scroll,scroll)
         hangul = value(.hangul,hangul)
     }

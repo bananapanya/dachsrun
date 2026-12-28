@@ -54,12 +54,69 @@ extension Checks {
         for (typed,wanted) in [("와이파이","Wi‑Fi"),("블루투스","Bluetooth"),("다크 모드","화면 모드"),("볼륨","사운드")] { model.search(typed); check(model.shown.first?.title == wanted,"\(typed) is still a setting, not \(model.shown.first?.title ?? "")") }
         for (typed,amount) in [("볼륨 30",30),("음량 0%",0),("volume 100",100)] { model.search(typed); check(model.shown.first?.action == .volume(amount),"\(typed)") }
         for text in ["볼륨 101","볼륨 -1","볼륨","볼륨 삼십","30","볼륨 3 0"] { check(Control.volume(text) == nil,"\(text) is no volume") }
-        for one in Catalog.controls + [Emoji.command,Scripts.command] + Catalog.commands { if case .symbol(let name) = one.icon { check(NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil,"symbol \(name)") } }
+        for one in Catalog.controls + Catalog.captures + [Emoji.command,Scripts.command] + Catalog.commands { if case .symbol(let name) = one.icon { check(NSImage(systemSymbolName:name,accessibilityDescription:nil) != nil,"symbol \(name)") } }
         for act in Act.allCases { check(NSImage(systemSymbolName:act.symbol,accessibilityDescription:nil) != nil,"symbol \(act.symbol)") }
         // Written back as it is, which nobody hears.
         let volume = Sound.volume
         print("volume:",volume.map { "\(Int(($0*100).rounded()))%" } ?? "none","· muted:",Sound.muted.map(String.init) ?? "none","· dark:",Control.isDark.map(String.init) ?? "unknown","· switches:",Control.offered.map(\.rawValue).joined(separator:", "))
         if let volume, Sound.set(volume) { check(abs((Sound.volume ?? -1)-volume) < 0.02,"the volume stays where it was put") }
+    }
+
+    static func captures() {
+        let model = Demo.model()
+        for (typed,wanted) in [("영역 캡처","area"),("화면 캡쳐","area"),("캡처","area"),("ㅇㅇㅋㅊ","area"),("창 캡쳐","window"),("전체 화면 캡처","screen"),("화면 녹화","tools"),("capture area","area"),("capture screen","screen")] {
+            model.search(typed)
+            check(model.shown.first?.id == "capture:" + wanted,"\(typed) finds \(wanted), not \(model.shown.first?.id ?? "nothing")")
+        }
+        // What was found before is still found: two letters of another name do not lead to a capture.
+        let before = Demo.model()
+        before.use(Demo.catalog().filter { !$0.id.hasPrefix("capture:") })
+        for one in before.installed { for field in Set([one.title] + (one.id.hasPrefix("snap:") ? ["전체 화면"] : [])) { for count in 2...max(2,field.count) {
+            let typed = String(field.prefix(count))
+            before.search(typed)
+            guard let was = before.shown.first, was.id == one.id else { continue }
+            model.search(typed)
+            check(model.shown.first?.id == was.id,"\(typed) still finds \(was.title), not \(model.shown.first?.title ?? "nothing")")
+        } } }
+        check(FileManager.default.isExecutableFile(atPath:Capture.tool) && FileManager.default.fileExists(atPath:Capture.app.path),"what takes the pictures is there")
+        // A display to the left of the first one and a little higher.
+        let place = Capture.place(CGRect(x:-1920,y:200,width:1920,height:1080),1169)
+        check(place == CGRect(x:-1920,y:-111,width:1920,height:1080),"a display's place from the top, not \(place)")
+        let file = URL(fileURLWithPath:"/tmp/a b.png")
+        check(Capture.screen.arguments(place,file) == ["-R","-1920,-111,1920,1080","/tmp/a b.png"] && Capture.area.arguments(place,nil) == ["-i","-J","selection","-c"] && Capture.window.arguments(place,nil) == ["-i","-J","window","-c"],"what the tool is told")
+        room { folder in
+            let now = Date(timeIntervalSince1970:1_798_156_800), zone = TimeZone(identifier:"Asia/Seoul")!, first = Capture.file(folder,now,zone)
+            check(first.lastPathComponent == "스크린샷 2026-12-25 09.00.00.png","a name with the time, not \(first.lastPathComponent)")
+            try Data().write(to:first)
+            check(Capture.file(folder,now,zone).lastPathComponent == "스크린샷 2026-12-25 09.00.00 2.png","no picture is written over")
+            check(Capture.folder(folder.path).path == folder.path && Capture.folder(folder.path + "/none") == Capture.folder("") && Capture.folder(first.path) == Capture.folder(""),"the folder of macOS, or the desktop when it is gone")
+        }
+        let fine = Tool.Outcome(status:0,out:"",problem:""), bad = Tool.Outcome(status:0,out:"",problem:"cannot write file")
+        check(Capture.said(fine,nil,kept:true) != nil && Capture.said(fine,nil,kept:false) == nil && Capture.said(bad,file,kept:false) != nil && Capture.said(nil,nil,kept:false) != nil,"giving up is quiet, a failure is not")
+        var prefs = Preferences()
+        check(prefs.pictures == .clipboard,"to the clipboard at first")
+        prefs.pictures = .file
+        check(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(prefs)) == prefs,"the choice is kept")
+    }
+
+    /// Takes a real picture of every display into a folder that is gone afterwards. Not part of the usual run, since it needs the permission and can be heard.
+    static func shoot() {
+        check(Reach.pictures,"this copy may record the screen")
+        room { folder in
+            for screen in NSScreen.screens {
+                var over = false, said: String?
+                Capture.screen.run(.file,Capture.place(screen.frame,NSScreen.screens[0].frame.maxY),folder:folder) { said = $0; over = true }
+                wait(10) { over }
+                let made = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil), image = made.first.flatMap { NSBitmapImageRep(data:(try? Data(contentsOf:$0)) ?? Data()) }
+                check(made.count == 1 && image?.pixelsWide == Int(screen.frame.width*screen.backingScaleFactor) && image?.pixelsHigh == Int(screen.frame.height*screen.backingScaleFactor),"the whole display, not \(image?.pixelsWide ?? 0) × \(image?.pixelsHigh ?? 0)")
+                print(said ?? "nothing said")
+                try made.forEach { try FileManager.default.removeItem(at:$0) }
+            }
+            var over = false, said: String?
+            Capture.screen.run(.file,CGRect(x:0,y:0,width:10,height:10),folder:folder.appendingPathComponent("none")) { said = $0; over = true }
+            wait(10) { over }
+            check(said?.contains("못했습니다") == true,"a folder that is gone is told of, not \(said ?? "nothing")")
+        }
     }
 
     static func scripts() {
@@ -164,6 +221,9 @@ extension Checks {
         model.prefs.hots[0].key = key
         check(model.prefs.global().contains { $0.1 == key } && !model.prefs.global(besides:"snap:left").contains { $0.1 == key } && key.refusal == nil,"it counts among the keys in use")
         check(model.entry("snap:left")?.action == .snap(.left) && model.entry("app:gone") == nil,"it opens its entry, or nothing")
+        for code in [kVK_ANSI_S,kVK_ANSI_4] { check(Shortcut(code:code,flags:optionKey | shiftKey).refusal == nil,"⌥⇧ with a letter or a number may be used anywhere") }
+        for code in [kVK_LeftArrow,kVK_Delete,kVK_Return] { check(Shortcut(code:code,flags:optionKey | shiftKey).refusal != nil,"⌥⇧ with a key that edits text may not") }
+        for flags in [0,shiftKey,optionKey] { check(Shortcut(code:kVK_ANSI_S,flags:flags).refusal != nil,"a key that types a letter may not") }
         model.search("왼쪽 절반")
         check(model.name(.hot,model.shown[0]).hasSuffix(key.label),"the menu shows the key")
         model.addHot(Entry(id:"sum",kind:.sum,title:"3",detail:"",icon:.symbol("equal"),action:.copy("3")))
@@ -187,6 +247,11 @@ extension Checks {
         check(button.performKeyEquivalent(with:pressed(kVK_ANSI_C,.command)) && !reason.isEmpty && button.waiting,"⌘C is still refused")
         button.toggle()
         check(GetSymbolicHotKeyMode() == 0,"and macOS has its keys back when nothing was chosen")
+        var got: Shortcut?
+        button.chosen = { got = $0 }
+        button.toggle()
+        button.keyDown(with:pressed(kVK_ANSI_S,[.option,.shift]))
+        check(got == Shortcut(code:kVK_ANSI_S,flags:optionKey | shiftKey) && got?.label == "⌥⇧S" && !button.waiting,"⌥⇧S can be chosen")
         // How the rows are read aloud.
         var said = [String]()
         model.say = { text,_ in said.append(text) }
@@ -330,7 +395,7 @@ extension Checks {
 
     static func english() {
         func plain(_ text: String, _ what: String) { check(!text.isEmpty && !Hangul.has(text),"\(what) in English, not ‘\(text)’") }
-        for one in Catalog.commands + Catalog.controls + Catalog.snaps + Catalog.themes + Catalog.panes(Set(Catalog.known.map(\.id))) {
+        for one in Catalog.commands + Catalog.captures + Catalog.controls + Catalog.snaps + Catalog.themes + Catalog.panes(Set(Catalog.known.map(\.id))) {
             plain(one.title + one.detail + one.verb,one.id)
             check(Rank.score(Query(one.title),one.fields) != nil,"\(one.id) is found by its title")
         }
@@ -338,7 +403,7 @@ extension Checks {
         var names: [String] = Pane.allCases.map(\.name)
         names += Skin.allCases.map(\.name); names += Skin.allCases.map(\.note); names += Haze.allCases.map(\.name); names += Fill.allCases.map(\.name); names += HangulKey.allCases.map(\.name)
         names += Look.allCases.map(\.name); names += Tint.allCases.map(\.name); names += Scale.allCases.map(\.name); names += Place.allCases.map(\.name)
-        names += Showing.allCases.map(\.name); names += Via.allCases.map(\.name); names += Engine.allCases.map(\.name); names += Assistant.allCases.map(\.name)
+        names += Showing.allCases.map(\.name); names += Keeping.allCases.map(\.name); names += Via.allCases.map(\.name); names += Engine.allCases.map(\.name); names += Assistant.allCases.map(\.name)
         names += [ClipKind.text.name,ClipKind.link.name,ClipKind.image.name,ClipKind.file.name,Paster.permission,Spot.slot,Shortcut.off.label]
         names += Spot.samples.map(\.names)
         for name in names { plain(name,"a name") }

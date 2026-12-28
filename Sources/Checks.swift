@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("words",words),("timers",timers),("colors",colors),("snips",snips),("controls",controls),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("inputs",inputs),("english",english),("mac",mac),("look",look),("reach",reach)]
+                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("words",words),("timers",timers),("colors",colors),("snips",snips),("controls",controls),("captures",captures),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("inputs",inputs),("english",english),("mac",mac),("look",look),("reach",reach),("shoot",shoot)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look","reach","english"]
     static func run(_ name: String?) {
