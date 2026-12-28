@@ -168,6 +168,25 @@ extension Checks {
         check(model.name(.hot,model.shown[0]).hasSuffix(key.label),"the menu shows the key")
         model.addHot(Entry(id:"sum",kind:.sum,title:"3",detail:"",icon:.symbol("equal"),action:.copy("3")))
         check(model.prefs.hots.count == 1,"a sum has none")
+        // The keys Spotlight has, pressed on the button that takes them.
+        func pressed(_ code: Int, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:0,context:nil,characters:" ",charactersIgnoringModifiers:" ",isARepeat:false,keyCode:UInt16(code))!
+        }
+        for (flags,label) in [(NSEvent.ModifierFlags.command,"⌘Space"),([.command,.shift],"⇧⌘Space"),([.command,.option],"⌥⌘Space")] {
+            let button = KeyButton(title:"",target:nil,action:nil)
+            var got: Shortcut?
+            button.chosen = { got = $0 }
+            button.toggle()
+            let quiet = GetSymbolicHotKeyMode() == OptionBits(kHIHotKeyModeAllDisabled)
+            check(quiet && button.performKeyEquivalent(with:pressed(kVK_Space,flags)) && got?.label == label && !button.waiting && GetSymbolicHotKeyMode() == 0,"\(label) can be chosen, and macOS has its keys back")
+        }
+        let button = KeyButton(title:"",target:nil,action:nil)
+        var reason = ""
+        button.refused = { reason = $0 }
+        button.toggle()
+        check(button.performKeyEquivalent(with:pressed(kVK_ANSI_C,.command)) && !reason.isEmpty && button.waiting,"⌘C is still refused")
+        button.toggle()
+        check(GetSymbolicHotKeyMode() == 0,"and macOS has its keys back when nothing was chosen")
         // How the rows are read aloud.
         var said = [String]()
         model.say = { text,_ in said.append(text) }
@@ -247,6 +266,68 @@ extension Checks {
     }
 
     /// The app in English shows no Hangul of its own, and still finds what is typed in Korean.
+    /// Made-up events and lists. The keys and the scrolling of this Mac are neither read nor changed.
+    static func inputs() {
+        func event(pixels: Bool = false) -> CGEvent {
+            let event = CGEvent(scrollWheelEvent2Source:nil,units:pixels ? .pixel : .line,wheelCount:2,wheel1:2,wheel2:-3,wheel3:0)!
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1,value:1.25)
+            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2,value:-1.75)
+            return event
+        }
+        func values(_ event: CGEvent) -> [Double] {
+            [.scrollWheelEventDeltaAxis1,.scrollWheelEventPointDeltaAxis1,.scrollWheelEventFixedPtDeltaAxis1,.scrollWheelEventDeltaAxis2,.scrollWheelEventPointDeltaAxis2,.scrollWheelEventFixedPtDeltaAxis2].map { event.getDoubleValueField($0) }
+        }
+        func turned(_ values: [Double], _ down: Bool, _ side: Bool) -> [Double] { values.enumerated().map { ($0.offset < 3 ? down : side) ? -$0.element : $0.element } }
+        let wheel = event(), before = values(wheel), seen = NSEvent(cgEvent:wheel)?.scrollingDeltaY ?? 0
+        Scrolling().turn(wheel); Scrolling(touch:true,touchSide:true).turn(wheel)
+        check(values(wheel) == before && !Scrolling().on && !Scrolling(smooth:true).on,"a wheel stays as it is until asked")
+        Scrolling(wheel:true).turn(wheel)
+        check(values(wheel) == turned(before,true,false) && seen != 0 && NSEvent(cgEvent:wheel)?.scrollingDeltaY == -seen,"up and down, as an app sees it, and not sideways")
+        Scrolling(wheel:true).turn(wheel)
+        check(values(wheel) == before,"twice is as before, which is why only one app may do it")
+        Scrolling(wheelSide:true).turn(wheel)
+        check(values(wheel) == turned(before,false,true),"sideways alone")
+        for field in [CGEventField.scrollWheelEventScrollPhase,.scrollWheelEventMomentumPhase] {
+            let fingers = event(pixels:true)
+            fingers.setIntegerValueField(field,value:1)
+            let before = values(fingers)
+            Scrolling(wheel:true,wheelSide:true,smooth:true).turn(fingers)
+            check(values(fingers) == before,"fingers are no wheel, even with a fine one")
+            Scrolling(touch:true).turn(fingers)
+            check(values(fingers) == turned(before,true,false) && fingers.getIntegerValueField(field) == 1,"the trackpad, with its phase")
+        }
+        let fine = event(pixels:true)
+        check(Scrolling(wheel:true).fingers(fine) && !Scrolling(wheel:true,smooth:true).fingers(fine),"a fine wheel counts as one when told so")
+
+        let f19 = 0x6E, caps = Remap.entry(0x39,0x29), command = Remap.entry(0xE7,f19), rival = Remap.entry(0xE7,0x29)
+        check(command == ["HIDKeyboardModifierMappingSrc":0x7000000E7,"HIDKeyboardModifierMappingDst":0x70000006E],"as macOS writes it")
+        func merge(_ current: [Remap.Entry], _ ours: [Remap.Entry], _ deck: [Remap.Entry], _ wanted: Remap.Entry?, _ all: [Remap.Entry], _ mine: [Remap.Entry]) -> Bool {
+            let made = Remap.merge(current,ours:ours,deck:deck,wanted:wanted)
+            return made.all == all && made.ours == mine
+        }
+        check(merge([caps],[],[],command,[caps,command],[command]) && merge([caps,command],[command],[],nil,[caps],[]),"set beside what others changed, and taken back alone")
+        check(merge([],[command],[],command,[command],[command]) && merge([Remap.entry(0xE6,f19)],[Remap.entry(0xE6,f19)],[],command,[command],[command]),"again after a restart, and in place of the key before")
+        check(merge([rival],[],[],command,[rival],[]),"a key that something else changed stays")
+        check(merge([command],[],[command],command,[command],[]) && merge([command],[command],[command],nil,[command],[]),"what DachsDeck has set is not taken from it")
+        check(merge([],[],[],command,[command],[command]),"and set here once DachsDeck has quit")
+
+        func hot(_ code: Int, _ flags: Int, _ on: Bool = true) -> [String:Any] { ["enabled":on,"value":["parameters":[65535,code,flags],"type":"standard"] as [String:Any]] }
+        check(SourceKey.find(["60":hot(80,0x800000),"61":hot(49,0xC0000)]) == f19 && SourceKey.find(["60":hot(49,0x40000),"61":hot(79,0)]) == SourceKey.spare,"the key of the input source")
+        check(SourceKey.find(["60":hot(80,0x800000,false)]) == nil && SourceKey.find(["60":hot(80,0x820000)]) == nil && SourceKey.find([:]) == nil,"one that is off, held with others or missing")
+        check(SourceKey.name(f19) == "F19" && SourceKey.name(0x68) == "F13" && SourceKey.name(SourceKey.spare) == "F18","their names")
+        check(Set(HangulKey.allCases.compactMap(\.usage)).count == HangulKey.allCases.count-1,"a key for each choice")
+
+        func deck(_ on: Bool, _ wheel: Bool) -> Data { Data(#"{"scroll":{"enabled":\#(on),"wheel":{"vertical":\#(wheel),"horizontal":false},"touch":{"vertical":false,"horizontal":false},"smoothWheel":true}}"#.utf8) }
+        check(Deck.scrolls(deck(true,true)) && !Deck.scrolls(deck(false,true)) && !Deck.scrolls(deck(true,false)) && !Deck.scrolls(nil) && !Deck.scrolls(Data("x".utf8)),"whether DachsDeck reverses it already")
+
+        var prefs = Preferences()
+        check(!prefs.scroll.on && prefs.hangul == .off,"both are off at first")
+        (prefs.scroll,prefs.hangul) = (Scrolling(wheel:true,smooth:true),.command)
+        check(try! JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(prefs)) == prefs,"they are kept")
+        let odd = try! JSONDecoder().decode(Preferences.self,from:Data(#"{"rows":7,"hangul":"fn","scroll":{"wheel":true,"touch":"yes"}}"#.utf8))
+        check(odd.rows == 7 && odd.hangul == .off && odd.scroll == Scrolling(wheel:true),"an unknown one leaves the rest")
+    }
+
     static func english() {
         func plain(_ text: String, _ what: String) { check(!text.isEmpty && !Hangul.has(text),"\(what) in English, not ‘\(text)’") }
         for one in Catalog.commands + Catalog.controls + Catalog.snaps + Catalog.themes + Catalog.panes(Set(Catalog.known.map(\.id))) {
@@ -255,7 +336,7 @@ extension Checks {
         }
         for act in Act.allCases { plain(act.name,"act \(act)") }
         var names: [String] = Pane.allCases.map(\.name)
-        names += Skin.allCases.map(\.name); names += Skin.allCases.map(\.note); names += Haze.allCases.map(\.name); names += Fill.allCases.map(\.name)
+        names += Skin.allCases.map(\.name); names += Skin.allCases.map(\.note); names += Haze.allCases.map(\.name); names += Fill.allCases.map(\.name); names += HangulKey.allCases.map(\.name)
         names += Look.allCases.map(\.name); names += Tint.allCases.map(\.name); names += Scale.allCases.map(\.name); names += Place.allCases.map(\.name)
         names += Showing.allCases.map(\.name); names += Via.allCases.map(\.name); names += Engine.allCases.map(\.name); names += Assistant.allCases.map(\.name)
         names += [ClipKind.text.name,ClipKind.link.name,ClipKind.image.name,ClipKind.file.name,Paster.permission,Spot.slot,Shortcut.off.label]

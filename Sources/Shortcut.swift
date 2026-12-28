@@ -72,7 +72,8 @@ struct Shortcut: Codable, Equatable {
         if isOff || Self.functions.contains(code) { return nil }
         let strong = flags & (cmdKey | controlKey | optionKey)
         // ⇧ and ⌥ type letters. ⌥Space only types another space, which nobody misses.
-        if strong == optionKey, code == kVK_Space { return nil }
+        // ⌘Space is Spotlight's, no app's own, and free once it is turned off there.
+        if code == kVK_Space, flags == cmdKey || strong == optionKey { return nil }
         if strong == 0 || strong == optionKey { return t("⌘나 ⌃와 함께 누르세요.","Press it together with ⌘ or ⌃.") }
         if flags == cmdKey { return t("⌘와 키 하나는 앱마다 쓰는 단축키입니다. ⇧, ⌥, ⌃ 가운데 하나를 더하세요.","Apps use ⌘ with a single key themselves. Add ⇧, ⌥ or ⌃.") }
         return nil
@@ -113,13 +114,21 @@ final class Hotkey {
         if let ref { UnregisterEventHotKey(ref) }
         if let handler { RemoveEventHandler(handler) }
     }
+    /// Another app holds the key for itself. macOS still lets it be registered here, and it often arrives all the same.
+    private(set) var contested = false
     /// False when the key could not be taken.
     func install(_ key: Shortcut) -> Bool {
         if let ref { UnregisterEventHotKey(ref) }
         ref = nil
+        contested = false
         guard !key.isOff else { return true }
-        return RegisterEventHotKey(UInt32(key.code),UInt32(key.flags),EventHotKeyID(signature:Self.signature,id:number),
-                                   GetApplicationEventTarget(),0,&ref) == noErr
+        contested = register(key,OptionBits(kEventHotKeyExclusive)) == OSStatus(eventHotKeyExistsErr)
+        if let ref { UnregisterEventHotKey(ref) }
+        ref = nil
+        return register(key,0) == noErr
+    }
+    private func register(_ key: Shortcut, _ options: OptionBits) -> OSStatus {
+        RegisterEventHotKey(UInt32(key.code),UInt32(key.flags),EventHotKeyID(signature:Self.signature,id:number),GetApplicationEventTarget(),options,&ref)
     }
 }
 
@@ -134,9 +143,14 @@ final class KeyButton: NSButton {
     var name = t("DachsRun 여는 단축키","Hotkey that opens DachsRun")
     /// The old key must not open the list while a new one is being pressed.
     var waits: (Bool) -> Void = { _ in }
+    /// While it waits, macOS leaves its own keys alone, so that ⇧⌘Space or ⌥⌘Space arrives here instead of opening something.
+    /// It does so only for an app with the Accessibility permission, and only while that app is in front.
+    private var quiet: UnsafeMutableRawPointer?
     private(set) var waiting = false {
         didSet {
             guard waiting != oldValue else { return }
+            if waiting { quiet = PushSymbolicHotKeyMode(OptionBits(kHIHotKeyModeAllDisabled)) }
+            else if let token = quiet { PopSymbolicHotKeyMode(token); quiet = nil }
             waits(waiting)
             show()
         }

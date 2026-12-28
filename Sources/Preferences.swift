@@ -153,6 +153,10 @@ struct Preferences: Codable, Equatable {
     var clipKey = Shortcut.clips
     /// How long a copy stays. 0 keeps it until there are too many.
     var clipDays = 30
+    /// Which way the wheel and the trackpad go.
+    var scroll = Scrolling()
+    /// The key that switches between Hangul and English.
+    var hangul = HangulKey.off
     init() {}
     /// Field by field, so that one unknown value does not reset the rest.
     init(from decoder: Decoder) throws {
@@ -192,6 +196,8 @@ struct Preferences: Codable, Equatable {
         clips = value(.clips,clips)
         clipKey = value(.clipKey,clipKey)
         clipDays = value(.clipDays,clipDays)
+        scroll = value(.scroll,scroll)
+        hangul = value(.hangul,hangul)
     }
     func key(_ act: Act) -> Shortcut { keys[act.rawValue] ?? act.standard }
     mutating func set(_ act: Act, _ key: Shortcut) { keys[act.rawValue] = key == act.standard ? nil : key }

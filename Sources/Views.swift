@@ -384,6 +384,7 @@ struct SettingsView: View {
                 case .own: OwnSettings(model:model)
                 case .web: web
                 case .keys: keys
+                case .input: InputSettings(model:model)
                 case .clips: clipboard
                 case .update: update
                 }
@@ -586,6 +587,7 @@ struct SettingsView: View {
                     .frame(width:130,height:24)
             }
             if !keyRefusal.isEmpty { note(keyRefusal) }
+            if !Reach.control { note(t("⇧⌘Space나 ⌥⌘Space처럼 macOS가 쓰는 키를 누르려면 손쉬운 사용 권한이 필요합니다. 권한이 없으면 macOS가 먼저 가져갑니다.","Keys that macOS uses, such as ⇧⌘Space or ⌥⌘Space, can be pressed here only with the Accessibility permission. Without it macOS takes them first.")) }
             ForEach([model.keyNote,model.windowsNote,model.clipNote].filter { !$0.isEmpty },id:\.self) { note($0) }
             if !model.prefs.clips { note(t("클립보드 기록의 단축키는 기록을 켠 동안에만 씁니다.","The hotkey for the clipboard history works only while the history is on.")) }
         }

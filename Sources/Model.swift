@@ -16,6 +16,8 @@ final class RunModel: ObservableObject {
     @Published var picked = 0
     /// The page the settings show.
     @Published var pane = Pane.general
+    /// Whether scrolling and the Hangul key are changed as the settings say.
+    @Published var inputs = InputState()
     @Published var keyNote = ""
     @Published var windowsNote = ""
     @Published var clipNote = ""
@@ -558,7 +560,7 @@ final class RunModel: ObservableObject {
 
 /// The pages of the settings.
 enum Pane: String, CaseIterable {
-    case general, look, own, web, keys, clips, update
+    case general, look, own, web, keys, input, clips, update
     var name: String {
         switch self {
         case .general: return t("일반","General")
@@ -566,6 +568,7 @@ enum Pane: String, CaseIterable {
         case .own: return t("바로가기","Shortcuts")
         case .web: return t("웹과 AI","Web & AI")
         case .keys: return t("단축키","Hotkeys")
+        case .input: return t("입력","Input")
         case .clips: return t("클립보드","Clipboard")
         case .update: return t("업데이트","Updates")
         }
@@ -577,6 +580,7 @@ enum Pane: String, CaseIterable {
         case .own: return "bookmark"
         case .web: return "globe"
         case .keys: return "command"
+        case .input: return "computermouse"
         case .clips: return "doc.on.clipboard"
         case .update: return "arrow.triangle.2.circlepath"
         }

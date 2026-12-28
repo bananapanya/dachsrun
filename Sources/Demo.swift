@@ -297,6 +297,9 @@ enum Demo {
         model.pane = .look; save("SettingsLook",settings)
         model.pane = .web; save("SettingsWeb",settings)
         model.pane = .keys; save("SettingsKeys",settings)
+        model.prefs.scroll = Scrolling(wheel:true); model.prefs.hangul = .command; model.inputs = InputState(wheel:.on,hangul:.on,source:"F18")
+        model.pane = .input; save("SettingsInput",settings)
+        model.prefs.scroll = Scrolling(); model.prefs.hangul = .off; model.inputs = InputState()
         model.updater.available = "0.2.0"
         model.pane = .clips; model.prefs.clips = true; save("SettingsClips",settings)
         model.pane = .update; save("SettingsUpdate",settings)

@@ -116,6 +116,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The keys of single entries, in the order of the settings.
     private var itemKeys = [Hotkey]()
     private var sync: Sync!
+    private var inputs: Inputs!
     private var welcome: NSWindow?
     private var alarms: Alarms!
     private var bell: BellPanel?
@@ -186,6 +187,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.openScripts = { [weak self] in self?.openScripts() }
         model.say = { Voice.say($0,after:$1) }
         sync = Sync(store)
+        inputs = Inputs(store)
         sync.came = { [weak self] in self?.model.prefs = $0 }
         model.running = { Self.running($0).isEmpty == false }
         model.look = Outside.read
@@ -254,6 +256,11 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { [weak self] _ in self?.reread() }
         NSApp.appearance = model.prefs.look.appearance
+        // Other apps that change the same things come and go, and permissions and shortcuts are changed in System Settings meanwhile.
+        for name in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification,NSWorkspace.didActivateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in self?.applyInputs() }
+        }
+        applyInputs()
         makeItem()
         installKey()
         installItemKeys()
@@ -289,6 +296,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // What was just copied is on disk before the app is gone.
         clips.history.settle()
         sync.settle()
+        inputs.stop()
         model.updater.installOnQuit()
     }
     // The quick look asks whoever is in front for the file to show.
@@ -302,6 +310,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let now = model.prefs
         if now.key != old.key || now.windows != old.windows || now.clipKey != old.clipKey || now.clips != old.clips { installKey(); markItem() }
         if now.hots != old.hots { installItemKeys() }
+        if now.scroll != old.scroll || now.hangul != old.hangul { applyInputs() }
         sync.changed(now)
         if now.clips != old.clips { if now.clips { startClips() } else { stopClips() } }
         if now.clipDays != old.clipDays { clips.days = now.clipDays }
@@ -321,6 +330,10 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if now.countdown != old.countdown { countDown() }
         if model.prefs.autoUpdate != old.autoUpdate { model.updater.schedule(model.prefs.autoUpdate) }
+    }
+    private func applyInputs() {
+        let state = inputs.apply(model.prefs)
+        if model.inputs != state { model.inputs = state }
     }
     private func installKey() {
         let prefs = model.prefs
@@ -368,7 +381,8 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func install(_ key: Shortcut, _ hotkey: Hotkey, _ name: String) -> String {
         !hotkey.install(key) ? t("\(name): \(key.label)를 쓸 수 없습니다. 다른 앱이 쓰고 있을 수 있습니다. 다른 키를 고르세요.","\(name): \(key.label) is not available. Another app may be using it. Choose another.")
-            : key.system ? t("\(name): macOS가 \(key.label)를 쓰고 있습니다. 시스템 설정의 키보드 단축키에서 끄거나 다른 키를 고르세요.","\(name): macOS uses \(key.label). Turn it off under Keyboard Shortcuts in System Settings, or choose another.") : ""
+            : key.system ? t("\(name): macOS가 \(key.label)를 쓰고 있습니다. 시스템 설정의 키보드 단축키에서 끄거나 다른 키를 고르세요.","\(name): macOS uses \(key.label). Turn it off under Keyboard Shortcuts in System Settings, or choose another.")
+            : hotkey.contested ? t("\(name): 다른 앱도 \(key.label)를 쓰고 있습니다. 눌러도 열리지 않으면 그 앱에서 끄거나 다른 키를 고르세요.","\(name): another app also uses \(key.label). If pressing it does nothing, turn it off there or choose another.") : ""
     }
 
     // MARK: - Doing
