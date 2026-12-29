@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 
 /// How the open windows are shown.
@@ -99,7 +100,9 @@ struct Spread: Equatable {
 final class OverviewModel: ObservableObject {
     @Published private(set) var desks = [Desk]()
     @Published private(set) var windows = [Win]()
-    @Published private(set) var spread = Spread()
+    @Published private(set) var spread = Spread() { didSet { resized.send() } }
+    /// After the spread was set, as `$spread` tells before.
+    let resized = PassthroughSubject<Void,Never>()
     @Published private(set) var text = ""
     @Published private(set) var showing = Showing.list
     @Published var selected: CGWindowID?

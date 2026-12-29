@@ -1,16 +1,24 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 
 final class RunModel: ObservableObject {
     /// As many rows as are shown unless the settings say otherwise.
     static let most = 8
     private var most: Int { prefs.rows }
     @Published private(set) var text = ""
-    @Published private(set) var shown = [Entry]()
+    @Published private(set) var shown = [Entry]() { didSet { resize() } }
     @Published private(set) var query = Query("")
     @Published var selected = 0
     /// The acts of the chosen row, while they are shown in its place.
-    @Published private(set) var menu: [Act]? { didSet { if menu == nil, !sift.isEmpty { sift = "" } } }
+    @Published private(set) var menu: [Act]? { didSet { if menu == nil, !sift.isEmpty { sift = "" }; resize() } }
+    /// There are more or fewer rows or acts now. Told after they are set: `$shown` and `$menu` tell before, and a window that is sized then
+    /// draws the old rows once more, cut off, and keeps them.
+    let resized = PassthroughSubject<Void,Never>()
+    /// Several values often change together. The window waits for the last of them, or the field would be given a text that is no longer meant.
+    private var changing = 0
+    private func resize() { if changing == 0 { resized.send() } }
+    private func together(_ change: () -> Void) { changing += 1; change(); changing -= 1; resize() }
     /// What was typed to find one of them.
     @Published private(set) var sift = ""
     @Published var picked = 0
@@ -137,9 +145,11 @@ final class RunModel: ObservableObject {
             let fields = ([name(act,entry)] + act.others).map { Field($0) }
             if let score = query.isEmpty ? 0 : Rank.score(query,fields) { found.append((act,score,place)) }
         }
-        menu = found.sorted { $0.score != $1.score ? $0.score > $1.score : $0.place < $1.place }.map(\.act)
-        sift = typed
-        picked = 0
+        together {
+            menu = found.sorted { $0.score != $1.score ? $0.score > $1.score : $0.place < $1.place }.map(\.act)
+            sift = typed
+            picked = 0
+        }
         say(spoken,0.8)
     }
     func search(_ typed: String) {
@@ -287,6 +297,8 @@ final class RunModel: ObservableObject {
     /// The first row was chosen by nobody, so whatever comes first takes its place.
     /// Near keeps the place when the row itself is gone.
     private func relist(near: Bool = false) {
+        changing += 1
+        defer { changing -= 1; resize() }
         let kept = selected > 0 || menu != nil ? chosen : nil, acts = menu, act = picked, typed = sift, last = selected
         refresh()
         if near { selected = max(0,min(last,shown.count-1)) }
@@ -300,9 +312,11 @@ final class RunModel: ObservableObject {
         // Files that still fit stay until the new ones are in, so that the list does not blink at every letter.
         // What is inside of them cannot be told here, so those stay too.
         filed = !seeks ? [] : Files.inside(text) != nil ? filed : filed.filter { Rank.score(query,$0.fields) != nil }
-        shown = unfold(query.isEmpty ? usual() : found())
-        selected = 0
-        menu = nil
+        together {
+            shown = unfold(query.isEmpty ? usual() : found())
+            selected = 0
+            menu = nil
+        }
     }
     private func usual(_ now: Date = Date()) -> [Entry] {
         let often = !prefs.learns ? [] : catalog.map { ($0,habits.weight($0.id,now:now)) }.filter { $0.1 > 0.05 }.sorted { $0.1 > $1.1 }.prefix(5).map(\.0)

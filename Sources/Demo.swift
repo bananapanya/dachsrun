@@ -58,7 +58,7 @@ enum Demo {
     }
     /// The height that the search takes when nothing holds it back.
     static func tall(_ model: RunModel) -> CGFloat {
-        NSHostingController(rootView:RootView(model:model,live:false)).sizeThatFits(in:CGSize(width:RootView.width,height:1)).height
+        NSHostingController(rootView:RootView(model:model,live:false).fixedSize(horizontal:false,vertical:true)).sizeThatFits(in:CGSize(width:RootView.width,height:1)).height
     }
     /// Three windows of one app, one of them in the Dock and one on another desktop, and one of another.
     static func windows() -> [Win] {

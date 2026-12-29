@@ -287,28 +287,33 @@ struct RootView: View {
                 rows.padding(.vertical,Self.gap)
             }
             Rule()
-            Foot(height:Self.foot) {
-                if let menu = model.menu {
-                    if menu.isEmpty { Text(t("맞는 동작이 없습니다","No such action")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted) } else { hint("↩",t("실행","Run")) }
-                    hint("esc",model.sift.isEmpty ? t("목록으로","Back") : t("지우기","Clear"))
-                } else if let entry = model.chosen {
-                    hint("↩",model.name(.open,entry))
-                    if model.folds(entry) { hint(model.unfolded(entry) ? "←" : "→",model.name(.fold,entry)) } else if entry.file != nil { hint(.reveal) }
-                    if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,t("동작","Actions")) }.buttonStyle(.plain) }
-                } else {
-                    Text(t("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다","A few letters are enough")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
-                }
-                Spacer()
-                // Without a bar beside the rows this is what tells that there are more.
-                if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓",t("\(model.shown.count-model.prefs.rows)개 더","\(model.shown.count-model.prefs.rows) more")) }
-                UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
-                Button { model.close(); model.openSettings() } label: { hint(.settings) }.buttonStyle(.plain)
-            }
+            strip
         }
         .frame(width:Self.width)
-        .frame(maxHeight:.infinity,alignment:.top)
+        // Never taller than the window. Whatever may be too much is cut off at the foot, and the search field stays whole.
+        .frame(minHeight:0,maxHeight:.infinity,alignment:.top)
         .sheet()
         .id(Theme.stamp)
+    }
+    /// The keys at the foot. By itself, so that its width can be measured.
+    var strip: some View {
+        Foot(height:Self.foot) {
+            if let menu = model.menu {
+                if menu.isEmpty { Text(t("맞는 동작이 없습니다","No such action")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted) } else { hint("↩",t("실행","Run")) }
+                hint("esc",model.sift.isEmpty ? t("목록으로","Back") : t("지우기","Clear"))
+            } else if let entry = model.chosen {
+                hint("↩",model.name(.open,entry))
+                if model.folds(entry) { hint(model.unfolded(entry) ? "←" : "→",model.name(.fold,entry)) } else if entry.file != nil { hint(.reveal) }
+                if model.acts(entry).count > 1 { Button { model.toggleMenu() } label: { hint(.menu,t("동작","Actions")) }.buttonStyle(.plain) }
+            } else {
+                Text(t("초성으로도, 한/영을 잘못 두고 쳐도 찾습니다","A few letters are enough")).font(Theme.font(Theme.sized(11))).foregroundStyle(Color.muted)
+            }
+            Spacer()
+            // Without a bar beside the rows this is what tells that there are more.
+            if model.menu == nil, model.shown.count > model.prefs.rows, model.selected < model.prefs.rows { hint("↓",t("\(model.shown.count-model.prefs.rows)개 더","\(model.shown.count-model.prefs.rows) more")) }
+            UpdateBadge(updater:model.updater) { model.close(); model.pane = .update; model.openSettings() }
+            Button { model.close(); model.openSettings() } label: { hint(.settings) }.buttonStyle(.plain)
+        }
     }
     /// As many as the settings allow, and the rest below. That is only needed once windows are listed under their apps.
     private var rows: some View {
@@ -320,6 +325,8 @@ struct RootView: View {
                 }.padding(.horizontal,8)
             }
             .scrollDisabled(shown.count <= most).scrollIndicators(.never).frame(height:CGFloat(min(shown.count,most))*Row.height)
+            // Back from the acts the list is made anew, and begins at its first row.
+            .onAppear { if model.selected >= most, shown.indices.contains(model.selected) { reader.scrollTo(shown[model.selected].id) } }
             .onChange(of:model.selected) { _,index in if shown.indices.contains(index) { reader.scrollTo(shown[index].id) } }
             .onChange(of:model.text) { if let first = model.shown.first { reader.scrollTo(first.id,anchor:.top) } }
         }

@@ -113,6 +113,8 @@ struct LiveField: NSViewRepresentable {
         if field.stringValue != text {
             field.editor.abandonComposition()
             field.stringValue = text
+            // AppKit marks a text that is put into an empty field, and the next letter would replace it.
+            field.currentEditor()?.selectedRange = NSRange(location:(text as NSString).length,length:0)
         }
     }
 }

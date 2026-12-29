@@ -6,6 +6,7 @@ import SwiftUI
 final class RunPanel: NSPanel {
     private let interactive: Bool
     private let model: RunModel
+    private var watching: AnyCancellable?
     override var canBecomeKey: Bool { interactive }
     override var canBecomeMain: Bool { false }
     init(_ model: RunModel, interactive: Bool = true) {
@@ -25,7 +26,10 @@ final class RunPanel: NSPanel {
         let view = NSHostingView(rootView:RootView(model:model,live:interactive))
         view.sizingOptions = []
         contentView = view
+        watching = model.resized.sink { [weak self] in self?.fit() }
     }
+    /// As tall as what the model shows now.
+    func fit() { fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil) }
     /// The search field stays where it is while the list below it grows and shrinks. A menu is the acts of one row.
     /// A list that is longer than the settings allow scrolls.
     func fit(_ rows: Int, menu: Bool = false) {
@@ -35,11 +39,11 @@ final class RunPanel: NSPanel {
         setFrame(CGRect(x:round(frame.midX-width/2),y:frame.maxY-height,width:width,height:height),display:true)
         invalidateShadow()
     }
-    /// High enough that a full list still fits below. In the middle, a full list has as much room above as below.
+    /// High enough that a full list still fits below, and so do the acts, which can be taller. In the middle, a full list has as much room above as below.
     func place() {
         guard let area = Screen.pointer?.visibleFrame else { center(); return }
         let full = RootView.height(model.prefs.rows,false), wanted = model.prefs.place == .middle ? area.midY+full/2 : area.maxY-area.height*0.2
-        let top = min(area.maxY-20,max(wanted,area.minY+full+20))
+        let top = min(area.maxY-20,max(wanted,area.minY+max(full,RootView.height(Act.most,true))+20))
         setFrameTopLeftPoint(CGPoint(x:round(area.midX-frame.width/2),y:round(top)))
     }
     /// Marks what came back from the last time, so that typing begins anew and ↩ or → goes on with it.
@@ -56,10 +60,13 @@ final class RunPanel: NSPanel {
 /// A list as tall as it needs to be, or previews over most of the display. Sized before it is shown, so that the windows can be laid out at once.
 final class OverviewPanel: NSPanel {
     private let interactive: Bool
+    private let model: OverviewModel
+    private var watching: AnyCancellable?
     override var canBecomeKey: Bool { interactive }
     override var canBecomeMain: Bool { false }
     init(_ model: OverviewModel, interactive: Bool = true) {
         self.interactive = interactive
+        self.model = model
         super.init(contentRect:CGRect(x:0,y:0,width:900,height:600),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         title = t("DachsRun 열린 창","DachsRun Open Windows")
         isFloatingPanel = true
@@ -74,6 +81,7 @@ final class OverviewPanel: NSPanel {
         let view = NSHostingView(rootView:OverviewView(model:model,live:interactive))
         view.sizingOptions = []
         contentView = view
+        watching = model.resized.sink { [weak self] in self?.fit() }
     }
     private static let around = OverviewView.bar+OverviewView.foot+2
     /// The most room a list may take.
@@ -86,11 +94,12 @@ final class OverviewPanel: NSPanel {
             setFrame(CGRect(x:round(area.midX-OverviewView.list/2),y:round(area.maxY-area.height*0.1-frame.height),width:OverviewView.list,height:frame.height),display:false)
             return CGSize(width:frame.width,height:most)
         }
-        setFrame(area.insetBy(dx:round(area.width*0.05),dy:round(area.height*0.05)),display:true)
+        setFrame(area.insetBy(dx:round(area.width*0.05),dy:round(area.height*0.05)),display:false)
         return CGSize(width:frame.width,height:frame.height-Self.around)
     }
     /// The search field stays where it is while the list grows and shrinks.
-    func fit(_ spread: Spread) {
+    func fit() {
+        let spread = model.spread
         guard spread.showing == .list else { return }
         let height = min(most,max(spread.height,Spread.row+2*Spread.edge))+Self.around
         if frame.height != height { setFrame(CGRect(x:frame.minX,y:frame.maxY-height,width:frame.width,height:height),display:true) }
@@ -132,7 +141,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var spread: OverviewPanel!
     private var capture: Task<Void,Never>?
     private var monitor: Any?
-    private var watching: AnyCancellable?, watchingWindows: AnyCancellable?, watchingUpdate: AnyCancellable?, watchingFailure: AnyCancellable?
+    private var watchingUpdate: AnyCancellable?, watchingFailure: AnyCancellable?
     private var toastPanel: NSPanel?
     private let files = FileSearch()
     private let look = Glance()
@@ -223,13 +232,11 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.prefs.clips { startClips() }
         let prune = Timer.scheduledTimer(withTimeInterval:3600,repeats:true) { [weak self] _ in if self?.model.prefs.clips == true { self?.clips.prune() } }
         prune.tolerance = 300
-        watching = model.$shown.combineLatest(model.$menu).sink { [weak self] shown,menu in self?.panel.fit(menu?.count ?? shown.count,menu:menu != nil) }
         hotkey.pressed = { [weak self] in self?.toggle() }
         spread = OverviewPanel(overview)
         spread.delegate = self
         overview.close = { [weak self] in self?.hideWindows() }
         overview.focus = { [weak self] in self?.go($0) }
-        watchingWindows = overview.$spread.sink { [weak self] in self?.spread.fit($0) }
         overview.turned = { [weak self] in
             guard let self else { return }
             self.model.prefs.showing = self.overview.showing
@@ -327,7 +334,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.async { [weak self] in for window in [self?.panel,self?.spread,self?.clipPanel] { window?.invalidateShadow() } }
         }
         if now.scale != old.scale || now.rows != old.rows || now.place != old.place {
-            panel.fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil)
+            panel.fit()
             if panel.isVisible { panel.place() }
         }
         if now.countdown != old.countdown { countDown() }
@@ -666,7 +673,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Icons.forget()
         sync.look()
         model.show()
-        panel.fit(model.shown.count)
+        panel.fit()
         panel.place()
         look.close()
         panel.makeKeyAndOrderFront(nil)

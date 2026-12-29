@@ -6,6 +6,8 @@ enum Act: String, CaseIterable {
     case open, fold, reveal, look, copy, path, with, rename, move, trash, secret, other, left, right, full, shut, quit, nick, hot, unlearn, menu, settings
     /// ↩ opens, and → and ← unfold and fold.
     static let editable = allCases.filter { ![.open,.fold].contains($0) }
+    /// As many as one row can have at most: a file, or an app that is open, has several windows and is opened often.
+    static let most = 9
 
     var name: String {
         switch self {

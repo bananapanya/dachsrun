@@ -11,7 +11,7 @@ enum Checks {
         count += 1
     }
     private static let parts: [(String,() -> Void)] = [("search",search),("calc",calc),("units",units),("web",web),("ask",ask),("files",files),("habits",habits),("keys",keys),("acts",acts),("clips",clips),
-                                                     ("update",update),("typing",typing),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("words",words),("timers",timers),("colors",colors),("snips",snips),("controls",controls),("captures",captures),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("inputs",inputs),("grants",grants),("english",english),("mac",mac),("look",look),("reach",reach),("shoot",shoot)]
+                                                     ("update",update),("typing",typing),("shape",shape),("spread",spread),("themes",themes),("own",own),("tabs",tabs),("windows",windows),("dates",dates),("zones",zones),("words",words),("timers",timers),("colors",colors),("snips",snips),("controls",controls),("captures",captures),("scripts",scripts),("work",work),("hots",hots),("backup",backup),("inputs",inputs),("grants",grants),("english",english),("mac",mac),("look",look),("reach",reach),("shoot",shoot)]
     /// Shows something on the screen for a moment, so it runs only when asked for by name.
     private static let asked = ["look","reach","english"]
     static func run(_ name: String?) {
@@ -364,6 +364,14 @@ enum Checks {
         _ = model.key(kVK_Escape,[]); _ = model.key(kVK_Escape,[])
         RunLoop.main.run(until:Date()+0.1)
         check(editor.string == "메모" && editor.selectedRange() == NSRange(location:2,length:0),"and the search is back after it, to be typed on")
+        for _ in 0..<2 { _ = model.key(kVK_ANSI_K,.command); RunLoop.main.run(until:Date()+0.1) }
+        check(editor.string == "메모" && editor.selectedRange() == NSRange(location:2,length:0),"nor is it marked after a look at the acts")
+        // A syllable that is still open while the acts become fewer stays open.
+        _ = model.key(kVK_ANSI_K,.command); RunLoop.main.run(until:Date()+0.1)
+        editor.setMarkedText("복",selectedRange:NSRange(location:1,length:0),replacementRange:NSRange(location:NSNotFound,length:0))
+        check(editor.hasMarkedText() && editor.string == "복" && model.typed == "복" && model.menu?.prefix(2) == [.copy,.path],"an open syllable finds an act and stays open")
+        editor.insertText("복",replacementRange:editor.markedRange())
+        _ = model.key(kVK_Escape,[]); _ = model.key(kVK_Escape,[]); RunLoop.main.run(until:Date()+0.1)
         model.forget(); model.show(); panel.focusSearch(marking:model.returned)
         check(editor.string == "메모" && editor.selectedRange() == NSRange(location:0,length:2),"what came back is marked, so that typing replaces it")
         editor.insertText("계",replacementRange:editor.selectedRange())
