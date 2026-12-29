@@ -862,7 +862,7 @@ final class DachsRun: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func makeItem() {
         let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName:"dog",accessibilityDescription:"DachsRun")
+        item.button?.image = dachsMenuIcon
         item.button?.target = self
         item.button?.action = #selector(pressItem(_:))
         item.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])

@@ -148,7 +148,7 @@ extension Checks {
         check(acted == [.alarm(Bell.Wanted(span:300))] && model.habits.isEmpty,"↩ sets it")
 
         let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName:"dog",accessibilityDescription:nil)
+        item.button?.image = dachsMenuIcon
         DachsRun.count("9:58",on:item)
         let wide = item.button?.intrinsicContentSize.width ?? 0
         check(item.button?.title == "9:58" && item.length == NSStatusItem.variableLength && wide > 40 && wide < 90,"the time left beside the icon, \(wide) wide")

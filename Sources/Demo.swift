@@ -273,7 +273,7 @@ enum Demo {
         model.alarms = { [] }
         let bell = BellPanel(bells); bell.fit(); bell.setFrameOrigin(CGPoint(x:-30000,y:-30000)); bell.orderBack(nil); save("Bell",bell); bell.orderOut(nil)
         let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName:"dog",accessibilityDescription:nil); DachsRun.count("24:58",on:item)
+        item.button?.image = dachsMenuIcon; DachsRun.count("24:58",on:item)
         if let window = item.button?.window { save("Countdown",window) }
         NSStatusBar.system.removeStatusItem(item)
         model.readTabs = { _ in }; model.readOpen = { [] }; model.show()
