@@ -55,6 +55,12 @@ final class RunPanel: NSPanel {
         if field.currentEditor() == nil { makeFirstResponder(field) }
         if marking { field.currentEditor()?.selectAll(nil) }
     }
+    /// A right click on a row, or one with ⌃, shows its acts. Everywhere else it stays what it is, as in the search field.
+    override func sendEvent(_ event: NSEvent) {
+        guard event.type == .rightMouseDown || event.type == .leftMouseDown && event.modifierFlags.contains(.control),
+              let contentView, let row = RightClick.Spot.under(event.locationInWindow,in:contentView) else { super.sendEvent(event); return }
+        row.action()
+    }
 }
 
 /// A list as tall as it needs to be, or previews over most of the display. Sized before it is shown, so that the windows can be laid out at once.

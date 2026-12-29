@@ -1091,6 +1091,48 @@ enum Checks {
         must(until { own().allSatisfy { $0.state == .hidden } && own().count == 2 },"windows of a hidden app are known")
         must(Reach.focus(behind) && until { front(behind) },"and come back")
     }
+    /// On a panel off the screen, with clicks made up for this window alone.
+    private static func rightClicks() {
+        let model = Demo.model(), panel = RunPanel(model,interactive:false)
+        var opened = 0
+        model.act = { _,_ in opened += 1 }
+        model.search("ㅅ")
+        guard model.shown.count > 3 else { return check(false,"four rows to click on, not \(model.shown.count)") }
+        func settle() { panel.fit(model.menu?.count ?? model.shown.count,menu:model.menu != nil); RunLoop.main.run(until:Date()+0.15) }
+        func click(_ row: Int, _ kinds: [NSEvent.EventType] = [.rightMouseDown,.rightMouseUp], _ flags: NSEvent.ModifierFlags = []) {
+            settle()
+            let point = CGPoint(x:200,y:panel.frame.height-RootView.height(0,false)+Theme.sized(34)-8-Row.height*(CGFloat(row)+0.5))
+            for kind in kinds {
+                // Made up, every click is one of the left button. This one says which it is, as SwiftUI goes by that.
+                let made = NSEvent.mouseEvent(with:kind,location:point,modifierFlags:flags,timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:panel.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)?.cgEvent
+                let right = kind == .rightMouseDown || kind == .rightMouseUp
+                made?.setIntegerValueField(.mouseEventButtonNumber,value:right ? 1 : 0)
+                guard let event = made.flatMap(NSEvent.init(cgEvent:)) else { return check(false,"a click can be made") }
+                check(event.buttonNumber == (right ? 1 : 0) && event.windowNumber == panel.windowNumber && abs(event.locationInWindow.y-point.y) < 1 && abs(event.locationInWindow.x-point.x) < 1,"it is the click that was meant, \(event)")
+                panel.sendEvent(event)
+            }
+            settle()
+        }
+        panel.setFrameOrigin(CGPoint(x:-30000,y:-30000)); panel.orderBack(nil)
+        let row = 3, entry = model.shown[row]
+        click(row)
+        check(model.selected == row && model.menu == model.acts(entry) && model.picked == 0 && opened == 0,"a right click shows the acts of the row under it, \(model.selected) for \(row)")
+        click(1)
+        check(model.selected == row && model.menu != nil && opened == 0,"and does nothing on the acts themselves")
+        check(model.key(kVK_Escape,[]) && model.menu == nil && model.selected == row,"esc goes back to that row")
+        click(1,[.leftMouseDown,.leftMouseUp],.control)
+        check(model.selected == 1 && model.menu == model.acts(model.shown[1]) && opened == 0,"a click with ⌃ is a right click")
+        model.toggleMenu()
+        click(-1)
+        check(model.menu == nil && model.selected == 1,"above the rows there is nothing to show")
+        // Scrolled down, the row that is seen counts, not the one that was there before.
+        model.prefs.rows = 2; model.selected = model.shown.count-1
+        click(1)
+        check(model.selected == model.shown.count-1 && model.menu != nil,"in a list that scrolled it is the row that is seen, \(model.selected) of \(model.shown.count)")
+        model.toggleMenu(); model.showMenu(99)
+        check(model.menu == nil,"and no row, no acts")
+        panel.orderOut(nil)
+    }
     private static func acts() {
         let model = Demo.model()
         var acted = [(String,Act)](), closed = 0
@@ -1122,6 +1164,7 @@ enum Checks {
         check(model.key(kVK_Return,[]) && acted.last! == ("메모",.path) && model.menu == nil && model.sift.isEmpty,"↩ does the act that was found")
         model.toggleMenu(); model.search("메")
         check(model.menu == nil,"typing puts the list back")
+        rightClicks()
         model.search("메모")
         check(!model.key(kVK_ANSI_C,.command,marked:true) && model.key(kVK_ANSI_C,.command) && acted.last! == ("메모",.copy),"⌘C copies the row unless letters are marked")
         check(model.key(kVK_ANSI_C,[.command,.option]) && acted.last! == ("메모",.path),"⌥⌘C copies where it is")

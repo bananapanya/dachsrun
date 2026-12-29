@@ -121,11 +121,29 @@ struct Row: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.run(index) }
+        .background(RightClick { model.showMenu(index) })
         .accessibilityElement(children:.combine)
         .accessibilityAddTraits(chosen ? [.isButton,.isSelected] : .isButton)
         .accessibilityAction { model.run(index) }
+        .accessibilityAction(.showMenu) { model.showMenu(index) }
         .accessibilityActions { if model.folds(entry) { Button(model.unfolded(entry) ? t("창 접기","Hide Windows") : t("창 펼치기","Show Windows")) { model.fold(entry) } } }
     }
+}
+
+/// Marks the place of a row for the panel, which asks for it at a right click. SwiftUI tells of none, only of its own menus.
+struct RightClick: NSViewRepresentable {
+    let action: () -> Void
+    final class Spot: NSView {
+        var action: () -> Void = {}
+        /// Only what can be seen counts, as rows also lie above and below a list that scrolls.
+        static func under(_ point: NSPoint, in view: NSView) -> Spot? {
+            // What can be seen of a view may reach beyond the view itself, as it does not clip.
+            if let spot = view as? Spot { return spot.bounds.intersection(spot.visibleRect).contains(spot.convert(point,from:nil)) ? spot : nil }
+            return view.subviews.lazy.compactMap { under(point,in:$0) }.first
+        }
+    }
+    func makeNSView(context: Context) -> Spot { let spot = Spot(); spot.action = action; return spot }
+    func updateNSView(_ spot: Spot, context: Context) { spot.action = action }
 }
 
 /// From the icon of an app down to one of its windows. It runs on to the next one unless this is the last.

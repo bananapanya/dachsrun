@@ -467,6 +467,12 @@ final class RunModel: ObservableObject {
         menu = acts(entry)
         say(spoken,0)
     }
+    /// The acts of the row that was clicked, which is the chosen one from then on.
+    func showMenu(_ index: Int) {
+        guard menu == nil, shown.indices.contains(index) else { return }
+        selected = index
+        toggleMenu()
+    }
     /// The row's own text, or the file itself, for ⌘C.
     private func copies(_ entry: Entry) -> Bool { acts(entry).contains(.copy) || entry.kind == .sum }
     /// True when the key was used.
